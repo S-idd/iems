@@ -44,10 +44,10 @@ cd iems
 cp .env.example .env
 
 # Start all services
-docker-compose up -d
+docker compose up -d
 
 # Wait for services to be ready (check logs)
-docker-compose logs -f
+docker compose logs -f
 ```
 
 3. **Build and run the application**:
@@ -58,8 +58,10 @@ mvn clean package -DskipTests
 # Run the application
 mvn spring-boot:run
 
-# Or run with Docker
-docker-compose -f docker-compose.yml -f docker-compose.dev.yml up iems-app
+# Or run with Docker (dev profile + debug port 5005).
+# docker-compose.dev.yml is an override file: always pass BOTH files, in this order.
+# The image build needs DCG installed in ~/.m2 first (mvn install in data-contract-governance).
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d app
 ```
 
 4. **Build and deploy Flink job**:
@@ -75,7 +77,7 @@ docker build -t iems-flink-job .
 curl http://localhost:8080/actuator/health
 
 # Check Kafka topics
-docker-compose exec kafka kafka-topics.sh --bootstrap-server localhost:9092 --list
+docker compose exec kafka kafka-topics.sh --bootstrap-server localhost:9092 --list
 
 # Check RabbitMQ
 curl -u admin:admin123 http://localhost:15672/api/overview
@@ -138,7 +140,7 @@ curl -X POST http://localhost:8080/api/schools \
 
 ```bash
 # Start only infrastructure
-docker-compose up -d postgres redis rabbitmq kafka zookeeper
+docker compose up -d postgres redis rabbitmq kafka zookeeper
 
 # Run app with dev profile
 mvn spring-boot:run -Dspring.profiles.active=dev

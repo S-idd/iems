@@ -1,11 +1,15 @@
-
+# Development OVERRIDE file. It is not a standalone compose file: it extends services
+# (postgres, redis, kafka, flink-jobmanager, ...) defined in docker-compose.yml.
+# Always use it together with the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d app
+#
+# The `app` service here overrides `app` from docker-compose.yml (debug port 5005,
+# dev profile), so the two never both bind host port 8080.
 
 services:
-  # IEMS Application (Development)
-  iems-app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+  # IEMS Application (Development) - overrides `app` from docker-compose.yml
+  app:
     container_name: iems-app-dev
     ports:
       - "8080:8080"
