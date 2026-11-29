@@ -2,10 +2,10 @@
 
 These commands present the **verified local macOS ARM64 development demo**. Work from the IEMS repository root, represented below as `/absolute/path/to/iems`. Start with [01 — quick live demo](01-quick-live-demo.md); it runs the final integrated rehearsal and gives a short evidence walkthrough. Use the other guides when the audience asks to see a boundary in more detail. The shared validator also supports native Linux x86_64 packages, pending acceptance on that native host.
 
-The **final verified development package** is:
+The currently verified macOS ARM64 development package used by the additional deterministic rehearsals is:
 
 ```text
-/absolute/path/to/freshly-extracted/dcg-4.0.0-phase1-phase2-dev.20260919-r2-macos-arm64
+/Users/siddarthkanamadi/dcg-standalone-demo/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
 ```
 
 The Phase 1 and Phase 2 runners now use this same consolidated package after applying the [shared package validation contract](../dcg-package-validation.md). `--dcg-home` overrides `DCG_HOME`; neither runner has a historical package fallback.
@@ -31,5 +31,9 @@ The Phase 1 and Phase 2 runners now use this same consolidated package after app
 - [04 — Extended fault scenarios](04-extended-fault-scenarios.md)
 - [05 — Start, stop and reset](05-start-stop-reset.md)
 - [06 — Troubleshooting](06-troubleshooting.md)
+- [Policy-pack rehearsal](../policy-pack-demo.md)
+- [Gradle build-gate rehearsal](../gradle-build-gate-demo.md)
+- [Evidence import and replay rehearsal](../evidence-import-replay-demo.md)
+- [Backup and recovery rehearsal](../backup-recovery-demo.md)
 
 Each guide labels its runnable commands with the expected outcome, AI mode, evidence location, live-demo safety, and stop/recovery action. Integrated runners create new private evidence and stop their owned processes. They refuse reused evidence paths. Existing unrelated processes, source contracts, normal databases, package archives and accepted RC artifacts are outside their reset scope.
