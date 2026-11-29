@@ -192,9 +192,15 @@ def apply_after_pass(verdict: int, executor: ObservedExecutor, db: Path,
 
 
 def rust_process_observation() -> dict[str, object]:
-    result = subprocess.run(["pgrep", "-af", "dcg.*(infer|model)|dcg-ai"],
-                            capture_output=True, text=True, timeout=10)
-    return {"exitCode": result.returncode, "matches": result.stdout.strip()}
+    """Observe only the Rust advisory executable, not Java arguments mentioning inference."""
+    result = subprocess.run(["ps", "-axo", "pid=,comm="],
+                            capture_output=True, text=True, timeout=10, check=True)
+    matches = []
+    for line in result.stdout.splitlines():
+        fields = line.split(maxsplit=1)
+        if len(fields) == 2 and Path(fields[1]).name == "dcgaimodel":
+            matches.append(line.strip())
+    return {"exitCode": 0 if matches else 1, "matches": "\n".join(matches)}
 
 
 def verify_unlocked(db: Path) -> None:

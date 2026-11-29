@@ -59,6 +59,23 @@ class MigrationGateTest(unittest.TestCase):
                 gate.run_rehearsal(evidence, package)
             execute.assert_not_called()
 
+    def test_rust_observation_ignores_java_shadow_inference_argument(self):
+        observed = Mock(
+            stdout=("12445 /usr/bin/java -jar contract-service.jar "
+                    "--shadow.inference.endpoint=http://127.0.0.1:8081\n"),
+        )
+        with patch.object(gate.subprocess, "run", return_value=observed):
+            result = gate.rust_process_observation()
+        self.assertEqual(1, result["exitCode"])
+        self.assertEqual("", result["matches"])
+
+    def test_rust_observation_detects_exact_advisory_executable(self):
+        observed = Mock(stdout="321 /tmp/dcg-package/bin/dcgaimodel\n")
+        with patch.object(gate.subprocess, "run", return_value=observed):
+            result = gate.rust_process_observation()
+        self.assertEqual(0, result["exitCode"])
+        self.assertIn("dcgaimodel", result["matches"])
+
     def test_live_gate_on_disposable_real_table_ignores_external_jdbc_target(self):
         evidence = gate.make_evidence()
         # Retain this integration evidence for inspection.

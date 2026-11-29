@@ -20,6 +20,14 @@ class SafetyTests(unittest.TestCase):
                 with patch('sys.argv', ['demo', '--evidence', directory]):
                     demo.main()
 
+    def test_serve_existing_accepts_existing_evidence_directory(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(demo, 'select_and_validate', return_value={'path': '/verified/package'}), \
+             patch.object(demo, 'serve_existing') as serve:
+            with patch('sys.argv', ['demo', '--evidence', directory, '--serve-existing']):
+                demo.main()
+        serve.assert_called_once_with(Path(directory), Path('/verified/package'))
+
     def test_reset_refuses_foreign_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(RuntimeError, 'Not a DCG rehearsal'):
@@ -48,6 +56,24 @@ class SafetyTests(unittest.TestCase):
                 with self.assertRaisesRegex(InterruptedError, 'stop'):
                     demo.start_service(package, runtime, 12345, 'demo', 'secret', root / 'service.log')
             stop.assert_called_once_with(child)
+
+    def test_explicit_evidence_auth_mode_replaces_disabled_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / 'package'
+            (package / 'config').mkdir(parents=True)
+            (package / 'config/application-local-demo.properties.example').write_text('server.port=0\n')
+            runtime = root / 'runtime'
+            runtime.mkdir()
+            child = object()
+            with patch.dict(os.environ, {'JAVA_HOME': '/unused/java21'}), \
+                 patch.object(demo.subprocess, 'Popen', return_value=child) as popen, \
+                 patch.object(demo, 'wait_health'):
+                demo.start_service(package, runtime, 12345, 'demo', 'secret', root / 'service.log',
+                                   extra_args=('--app.security.evidence-auth.mode=BASIC',))
+            arguments = popen.call_args.args[0]
+            self.assertIn('--app.security.evidence-auth.mode=BASIC', arguments)
+            self.assertNotIn('--app.security.evidence-auth.mode=DISABLED', arguments)
 
     def test_stop_only_owned_group(self):
         class Process:

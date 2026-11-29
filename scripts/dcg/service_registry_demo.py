@@ -127,6 +127,11 @@ def start_service(package, runtime, port, username, password, log_path, *, extra
     ensure(java_home, 'Set JAVA_HOME to Java 21')
     env = {**os.environ, 'APP_SECURITY_USERNAME': username, 'APP_SECURITY_PASSWORD': password,
            'DCG_AI_ENABLED': 'false', 'SHADOW_INFERENCE_ENABLED': 'false', **(extra_env or {})}
+    evidence_mode = next((value for value in extra_args
+                          if value.startswith('--app.security.evidence-auth.mode=')),
+                         '--app.security.evidence-auth.mode=DISABLED')
+    filtered_extra_args = [value for value in extra_args
+                           if not value.startswith('--app.security.evidence-auth.mode=')]
     args = [str(Path(java_home) / 'bin/java'), '-jar', str(package / 'lib/contract-service-4.0.0-rc.1.jar'),
             '--spring.config.location=file:' + str(config), '--spring.profiles.active=local-demo',
             '--server.address=127.0.0.1', '--server.port=' + str(port), '--management.server.port=' + str(port),
@@ -135,9 +140,9 @@ def start_service(package, runtime, port, username, password, log_path, *, extra
             '--contracts.artifact.backend=filesystem', '--contracts.validation.strict-mode=false',
             '--checks.db.url=', '--checks.db.path=' + str(runtime / 'checks.db'),
             '--app.security.enabled=true', '--app.security.require-non-default-credentials=true',
-            '--app.security.evidence-auth.mode=DISABLED', '--shadow.inference.enabled=false',
+            evidence_mode, '--shadow.inference.enabled=false',
             '--notifications.enabled=' + ('true' if any(value == '--notifications.enabled=true' for value in extra_args) else 'false'),
-            *[value for value in extra_args if value != '--notifications.enabled=true']]
+            *[value for value in filtered_extra_args if value != '--notifications.enabled=true']]
     with log_path.open('w') as log:
         process = subprocess.Popen(args, cwd=runtime, env=env, stdout=log, stderr=log, start_new_session=True)
     try:
@@ -417,12 +422,14 @@ def main():
     if args.reset:
         reset(args.evidence)
         return
+    if args.serve_existing:
+        validated = select_and_validate(args.dcg_home, required_capabilities=PHASE1_CAPABILITIES)
+        package = Path(validated['path'])
+        serve_existing(args.evidence, package)
+        return
     ensure(not args.evidence.exists(), 'Evidence directory already exists')
     validated = select_and_validate(args.dcg_home, required_capabilities=PHASE1_CAPABILITIES)
     package = Path(validated['path'])
-    if args.serve_existing:
-        serve_existing(args.evidence, package)
-        return
     def interrupted(signum, frame):
         raise InterruptedError('Signal ' + str(signum) + '; stopping owned service')
     for sig in (signal.SIGINT, signal.SIGTERM):

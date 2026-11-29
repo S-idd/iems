@@ -80,6 +80,70 @@ python3 scripts/dcg/webhook_delivery_demo.py --dcg-home "$DCG_HOME" --evidence "
 
 Expected: `CONTRACT_CHECK_FAILED` delivery correlates to the DCG run and IEMS inbox; an outage is retained as retryable and a **manual retry** delivers once. The first command stops both owned services. The second reopens saved state for browser/Postman; press **Ctrl-C** to stop it. Temporary credentials are printed locally only. Webhooks report failed checks; they do not continuously watch arbitrary manual database DDL.
 
+## Additional deterministic gates and operations
+
+## Gradle build gate
+
+```bash
+export GRADLE_EVIDENCE="$PWD/.dcg/rehearsals/gradle-gate-$(date +%Y%m%d-%H%M%S)"
+python3 scripts/dcg/gradle_gate_demo.py --evidence "$GRADLE_EVIDENCE"
+jq '{result, gradleVersion, aiEnabled, scenarios}' "$GRADLE_EVIDENCE/results.json"
+```
+
+Expected: the official Gradle plugin passes the compatible proposal, fails the
+breaking proposal during the build, and writes a JSON report for both. AI is
+disabled. The command is safe for the live presentation, creates only private
+disposable evidence, and leaves no process to stop. See the
+[focused guide](../gradle-build-gate-demo.md).
+
+## Evidence import and idempotent replay
+
+Run this after the Gradle rehearsal above:
+
+```bash
+export REPLAY_EVIDENCE="$PWD/.dcg/rehearsals/evidence-replay-$(date +%Y%m%d-%H%M%S)"
+python3 scripts/dcg/evidence_replay_demo.py \
+  --dcg-home "$DCG_HOME" \
+  --gradle-evidence "$GRADLE_EVIDENCE" \
+  --evidence "$REPLAY_EVIDENCE"
+jq . "$REPLAY_EVIDENCE/results.json"
+```
+
+Expected: first import `202 VERIFIED`, exact official Gradle replay `200`
+duplicate, and controlled changed-byte replay `409`. AI is disabled. Temporary
+credentials remain in memory, the task-owned service stops automatically, and
+the private evidence is safe to show after redacting local paths. Local Basic
+auth is limited to this rehearsal; production uses OIDC. See the
+[focused guide](../evidence-import-replay-demo.md).
+
+## Isolated backup and recovery
+
+```bash
+export RECOVERY_EVIDENCE="$PWD/.dcg/rehearsals/backup-recovery-$(date +%Y%m%d-%H%M%S)"
+python3 scripts/dcg/backup_recovery_demo.py \
+  --dcg-home "$DCG_HOME" \
+  --evidence "$RECOVERY_EVIDENCE"
+jq . "$RECOVERY_EVIDENCE/results.json"
+```
+
+Expected: live backup integrity `ok`, restored integrity `ok`, and the exact
+original run visible after restart. AI is disabled. The command touches only
+its private rehearsal directory, stops both owned service instances, and never
+opens normal IEMS data. See the [focused guide](../backup-recovery-demo.md).
+
+## Policy packs
+
+```bash
+export POLICY_EVIDENCE="$PWD/.dcg/rehearsals/policy-pack-$(date +%Y%m%d-%H%M%S)"
+python3 scripts/dcg/policy_pack_demo.py --dcg-home "$DCG_HOME" --evidence "$POLICY_EVIDENCE"
+jq '{result, aiEnabled, change, scenarios, history, packageUnchanged}' "$POLICY_EVIDENCE/results.json"
+```
+
+Expected: the same `status.APPROVED` enum addition is PASS with a warning under
+`baseline`, FAIL under `strict`, and PASS without warnings under `relaxed`.
+All three decisions are recorded in isolated SQLite history. AI is disabled,
+the package remains unchanged, and no process remains to stop.
+
 ## Runtime validator and physical SQLite migration gate
 
 ```bash
