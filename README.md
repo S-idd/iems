@@ -51,7 +51,20 @@ docker compose logs -f
 ```
 
 3. **Build and run the application**:
+
+IEMS depends on `com.ideas.contracts:contract-validation-spring-boot-starter`, which is not
+published to a remote Maven repository. Install it into `~/.m2` first. `.dcg-ref` in the repo
+root holds the DCG commit IEMS builds and tests against (one full SHA of
+[data-contract-governance](https://github.com/S-idd/data-contract-governance)); CI builds the
+starter from that commit too.
+
 ```bash
+# Install the pinned DCG starter (needs git and JDK 21; macOS and Linux/WSL2).
+# Uses ../../dcg/data-contract-governance if present, through a detached worktree in .dcg/
+# so your DCG branch is never changed; otherwise clones DCG into .dcg/src.
+# Safe to re-run: it does nothing when that commit is already installed (--force rebuilds).
+./scripts/dev/install-dcg-starter.sh
+
 # Build the main application
 mvn clean package -DskipTests
 
@@ -60,7 +73,9 @@ mvn spring-boot:run
 
 # Or run with Docker (dev profile + debug port 5005).
 # docker-compose.dev.yml is an override file: always pass BOTH files, in this order.
-# The image build needs DCG installed in ~/.m2 first (mvn install in data-contract-governance).
+# The image build needs the DCG starter in ~/.m2 first (scripts/dev/install-dcg-starter.sh).
+# Plain `docker build` also needs: --build-context dcg-m2=$HOME/.m2/repository/com/ideas
+# Host ports are bound to 127.0.0.1 only.
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d app
 ```
 
