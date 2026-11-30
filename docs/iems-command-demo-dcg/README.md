@@ -5,7 +5,7 @@ These commands present the **verified local macOS ARM64 development demo**. Work
 The currently verified macOS ARM64 development package used by the additional deterministic rehearsals is:
 
 ```text
-/Users/siddarthkanamadi/dcg-standalone-demo/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
+<path-to-dcg-standalone-demo>/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
 ```
 
 The Phase 1 and Phase 2 runners now use this same consolidated package after applying the [shared package validation contract](../dcg-package-validation.md). `--dcg-home` overrides `DCG_HOME`; neither runner has a historical package fallback.

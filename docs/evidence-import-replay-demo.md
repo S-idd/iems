@@ -3,9 +3,9 @@
 Run the Gradle gate first, then import its exact compatible report into an isolated DCG service. The runner proves a new `202 VERIFIED` import, an exact idempotent replay through `dcgReplayEvidence`, and a controlled `409` conflict when different bytes reuse the same idempotency key.
 
 ```bash
-cd /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems
+cd <path-to-iems>
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-export DCG_HOME=/Users/siddarthkanamadi/dcg-standalone-demo/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
+export DCG_HOME=<path-to-dcg-standalone-demo>/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
 export GRADLE_EVIDENCE="$(find "$PWD/.dcg/rehearsals" -maxdepth 1 -type d -name 'gradle-gate-*' | sort | tail -1)"
 export REPLAY_EVIDENCE="$PWD/.dcg/rehearsals/evidence-replay-$(date +%Y%m%d-%H%M%S)"
 python3 scripts/dcg/evidence_replay_demo.py \
