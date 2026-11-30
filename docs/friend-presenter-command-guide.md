@@ -7,7 +7,7 @@ AI labels and scores are advisory only. Deterministic DCG makes every final `PAS
 ## 1. One-time terminal setup
 
 ```bash
-cd /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems
+cd <path-to-iems>
 ```
 
 ```bash
@@ -19,7 +19,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 ```
 
 ```bash
-export DCG_HOME=/Users/siddarthkanamadi/dcg-standalone-demo/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
+export DCG_HOME=<path-to-dcg-standalone-demo>/dcg-4.0.0-phase2-service-advisory-dev.20260918-r3-macos-arm64
 ```
 
 ```bash
@@ -105,7 +105,7 @@ Do not run the Linux x86-64 package on the Mac. PostgreSQL and MySQL were accept
 Verify the copied WSL2 result:
 
 ```bash
-shasum -a 256 /Users/siddarthkanamadi/Downloads/database-matrix-wsl2-20260923-run5-results.json
+shasum -a 256 <path-to-downloads>/database-matrix-wsl2-20260923-run5-results.json
 ```
 
 Expected SHA-256:
@@ -117,7 +117,7 @@ Expected SHA-256:
 Show PostgreSQL and MySQL results:
 
 ```bash
-jq '{result,phase,engines,preservation,cleanup}' /Users/siddarthkanamadi/Downloads/database-matrix-wsl2-20260923-run5-results.json
+jq '{result,phase,engines,preservation,cleanup}' <path-to-downloads>/database-matrix-wsl2-20260923-run5-results.json
 ```
 
 Expected: PostgreSQL and MySQL are `PASS`, each has IEMS HTTP 200, Newman 55 requests/107 assertions/zero failures, six DCG history rows, safe migration exit 0 and breaking migration exit 1. Containers and application ports are released.
@@ -125,7 +125,7 @@ Expected: PostgreSQL and MySQL are `PASS`, each has IEMS HTTP 200, Newman 55 req
 Show the accepted SQLite result from the latest completed deterministic run:
 
 ```bash
-jq '{overall_result,sqliteMigration:.scenarios.migration_gate,ports_released,task_process_released}' /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems/.dcg/rehearsals/phase1-integrated-20260926-095131/results.json
+jq '{overall_result,sqliteMigration:.scenarios.migration_gate,ports_released,task_process_released}' .dcg/rehearsals/phase1-integrated-20260926-095131/results.json
 ```
 
 Expected: overall `PASS`; safe SQL executor count 1; breaking SQL executor count 0; SQLite schema, database hashes and sentinel remain unchanged after rejection.
@@ -135,15 +135,15 @@ Expected: overall `PASS`; safe SQL executor count 1; breaking SQL executor count
 If there is not enough time to rerun the long rehearsals, show the verified retained results:
 
 ```bash
-jq '{overall_result,current_stage,scenarios,ports_released,task_process_released}' /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems/.dcg/rehearsals/phase1-integrated-20260926-095131/results.json
+jq '{overall_result,current_stage,scenarios,ports_released,task_process_released}' .dcg/rehearsals/phase1-integrated-20260926-095131/results.json
 ```
 
 ```bash
-jq '{overall_result,current_stage,cleanup}' /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems/.dcg/rehearsals/phase2-integrated-20260919-final/results.json
+jq '{overall_result,current_stage,cleanup}' .dcg/rehearsals/phase2-integrated-20260919-final/results.json
 ```
 
 ```bash
-jq '{result,phase,engines,preservation,cleanup}' /Users/siddarthkanamadi/Downloads/database-matrix-wsl2-20260923-run5-results.json
+jq '{result,phase,engines,preservation,cleanup}' <path-to-downloads>/database-matrix-wsl2-20260923-run5-results.json
 ```
 
 These commands only read retained evidence and do not start a service, expose credentials, or change a database.

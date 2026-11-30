@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./sql:/docker-entrypoint-initdb.d
@@ -26,7 +26,7 @@ services:
     container_name: iems-redis
     command: redis-server --requirepass ${REDIS_PASSWORD:-root}
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
@@ -45,7 +45,7 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     ports:
-      - "2181:2181"
+      - "127.0.0.1:2181:2181"
     volumes:
       - zookeeper_data:/var/lib/zookeeper/data
       - zookeeper_logs:/var/lib/zookeeper/log
@@ -59,8 +59,8 @@ services:
     depends_on:
       - zookeeper
     ports:
-      - "9092:9092"
-      - "9997:9997"
+      - "127.0.0.1:9092:9092"
+      - "127.0.0.1:9997:9997"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: 'zookeeper:2181'
@@ -97,8 +97,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-admin}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-root}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     networks:
@@ -114,7 +114,7 @@ services:
     image: flink:1.18-scala_2.12-java11
     container_name: iems-flink-jobmanager
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     command: jobmanager
     environment:
       - |
@@ -150,7 +150,7 @@ services:
     image: prom/prometheus:v2.47.0
     container_name: iems-prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./infra/prometheus:/etc/prometheus
       - prometheus_data:/prometheus
@@ -167,7 +167,7 @@ services:
     image: grafana/grafana:10.1.0
     container_name: iems-grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin123}
       GF_USERS_ALLOW_SIGN_UP: false
@@ -183,7 +183,7 @@ services:
     image: openzipkin/zipkin:2.24
     container_name: iems-zipkin
     ports:
-      - "9411:9411"
+      - "127.0.0.1:9411:9411"
     environment:
       STORAGE_TYPE: mem
     networks:
@@ -194,7 +194,7 @@ services:
     image: obsidiandynamics/kafdrop:4.2.0
     container_name: iems-kafdrop
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     environment:
       KAFKA_BROKERCONNECT: iems-kafka:9092
       JVM_OPTS: "-Xms16M -Xmx48M -Xss180K -XX:-TieredCompilation -XX:+UseStringDeduplication -noverify"
@@ -212,7 +212,7 @@ services:
         dcg-m2: ${HOME}/.m2/repository/com/ideas
     container_name: iems-app
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://iems-postgres:5432/iemsdb
       SPRING_DATASOURCE_USERNAME: postgres

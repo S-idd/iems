@@ -3,7 +3,7 @@
 This rehearsal runs the official DCG Gradle plugin twice. The compatible proposal makes the Gradle build pass. The breaking proposal makes the build fail while retaining a JSON evidence report. AI is disabled, evidence stays under `.dcg/rehearsals`, and the normal IEMS database is not used.
 
 ```bash
-cd /Users/siddarthkanamadi/Personal_Projects/livedemoerp/iems
+cd <path-to-iems>
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export GRADLE_EVIDENCE="$PWD/.dcg/rehearsals/gradle-gate-$(date +%Y%m%d-%H%M%S)"
 python3 scripts/dcg/gradle_gate_demo.py --evidence "$GRADLE_EVIDENCE"

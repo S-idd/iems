@@ -18,8 +18,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+// spring.test.database.replace=any keeps this test on embedded H2 even when the 'test'
+// profile (Testcontainers URL, replace=none) or SPRING_DATASOURCE_* env vars are active,
+// so it never needs Docker or a live database.
 @DataJpaTest(properties = {"spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.sql.init.mode=never", "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect"})
+        "spring.sql.init.mode=never", "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.test.database.replace=any"})
 @Import(SchoolService.class)
 class SchoolEndpointsIntegrationTest {
     @Autowired SchoolRepository repository;
