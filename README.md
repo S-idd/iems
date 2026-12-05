@@ -79,6 +79,16 @@ mvn spring-boot:run
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d app
 ```
 
+**Pre-built image.** `.github/workflows/publish-image.yml` publishes `ghcr.io/s-idd/iems` for
+linux/amd64 and linux/arm64 on every push to `main` (tags `sha-<7>` and `main`) and on `v*` tags
+(the version). Pull requests only build and smoke-test both architectures. To smoke-test an image
+locally (it starts with the `db-demo,db-sqlite` profiles, no external services):
+
+```bash
+docker buildx build --load --build-context dcg-m2=$HOME/.m2/repository/com/ideas -t iems-smoke:local .
+./scripts/ci/smoke-image.sh iems-smoke:local
+```
+
 4. **Build and deploy Flink job**:
 ```bash
 cd flink-jobs
