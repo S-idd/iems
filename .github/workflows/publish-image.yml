@@ -1,0 +1,314 @@
+name: Publish image
+
+# Builds ghcr.io/s-idd/iems for linux/amd64 and linux/arm64 on native runners (no QEMU).
+#   pull_request:      build each arch with load: true and smoke-test it. Nothing is pushed.
+#   push main / v* tag
+#   workflow_dispatch: build and smoke-test each arch, push it by digest, then a merge job
+#                      creates the multi-arch manifest with `docker buildx imagetools create`.
+# Tags: sha-<7 char sha> always, `main` on main, the version (for example 1.2.0) on v* tags.
+#
+# IEMS depends on the DCG Spring Boot starter, which is not on a remote Maven repository. Each
+# arch job checks out S-idd/data-contract-governance at the commit pinned in .dcg-ref, installs
+# the starter into ~/.m2, and passes it to the Dockerfile as the dcg-m2 named build context.
+# Same design as DCG's .github/workflows/publish-images.yml.
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pom.xml"
+      - "src/main/**"
+      - ".dcg-ref"
+      - "scripts/ci/smoke-image.sh"
+      - ".github/workflows/publish-image.yml"
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/s-idd/iems
+  JAVA_VERSION: "21"
+
+jobs:
+  build-pr:
+    name: Build + smoke (${{ matrix.arch }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read pinned DCG commit
+        id: dcg
+        run: echo "sha=$(tr -d '[:space:]' < .dcg-ref)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout DCG at pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: S-idd/data-contract-governance
+          ref: ${{ steps.dcg.outputs.sha }}
+          path: dcg
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - name: Cache Maven packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-maven-
+
+      - name: Install pinned DCG starter
+        id: dcg-install
+        run: |
+          cd dcg && ./mvnw -B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am
+          echo "m2=$HOME/.m2/repository/com/ideas" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=iems
+
+      - name: Build (load, no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-contexts: |
+            dcg-m2=${{ steps.dcg-install.outputs.m2 }}
+          platforms: ${{ matrix.platform }}
+          load: true
+          push: false
+          tags: iems-smoke:${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=iems-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=iems-${{ matrix.arch }}
+
+      - name: Smoke test
+        run: bash scripts/ci/smoke-image.sh "iems-smoke:${{ matrix.arch }}"
+
+  build-push:
+    name: Build + smoke + push (${{ matrix.arch }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read pinned DCG commit
+        id: dcg
+        run: echo "sha=$(tr -d '[:space:]' < .dcg-ref)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout DCG at pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: S-idd/data-contract-governance
+          ref: ${{ steps.dcg.outputs.sha }}
+          path: dcg
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - name: Cache Maven packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-maven-
+
+      - name: Install pinned DCG starter
+        id: dcg-install
+        run: |
+          cd dcg && ./mvnw -B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am
+          echo "m2=$HOME/.m2/repository/com/ideas" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=iems
+
+      - name: Build (load) for smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-contexts: |
+            dcg-m2=${{ steps.dcg-install.outputs.m2 }}
+          platforms: ${{ matrix.platform }}
+          load: true
+          push: false
+          tags: iems-smoke:${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=iems-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=iems-${{ matrix.arch }}
+
+      - name: Smoke test
+        run: bash scripts/ci/smoke-image.sh "iems-smoke:${{ matrix.arch }}"
+
+      - name: Push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-contexts: |
+            dcg-m2=${{ steps.dcg-install.outputs.m2 }}
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=iems-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=iems-${{ matrix.arch }}
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-iems-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Publish multi-arch manifest
+    needs: build-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-iems-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=iems
+          annotations: |
+            org.opencontainers.image.title=iems
+
+      - name: Create multi-arch manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            args+=(--tag "$tag")
+          done < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          while IFS= read -r annotation; do
+            args+=(--annotation "$annotation")
+          done < <(jq -r '.annotations[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          refs=()
+          for digest in *; do
+            refs+=("${IMAGE}@sha256:${digest}")
+          done
+          if [ "${#refs[@]}" -ne 2 ]; then
+            echo "Expected 2 per-arch digests for ${IMAGE}, found ${#refs[@]}" >&2
+            exit 1
+          fi
+          docker buildx imagetools create "${args[@]}" "${refs[@]}"
+
+      - name: Inspect manifest
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect "${IMAGE}:${VERSION}"
