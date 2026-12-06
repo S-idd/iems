@@ -34,9 +34,9 @@ E_NOTUP=7      # the stack is not running (or not healthy)
 # Output
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_BLU=$'\033[34m'
-  C_BLD=$'\033[1m'; C_DIM=$'\033[2m'; C_OFF=$'\033[0m'
+  C_BLD=$'\033[1m'; C_OFF=$'\033[0m'
 else
-  C_RED=''; C_GRN=''; C_YEL=''; C_BLU=''; C_BLD=''; C_DIM=''; C_OFF=''
+  C_RED=''; C_GRN=''; C_YEL=''; C_BLU=''; C_BLD=''; C_OFF=''
 fi
 
 say()     { printf '%s\n' "$*"; }
@@ -360,7 +360,9 @@ load_dcg_creds() {
   [ -f "$ENV_FILE" ] || die "$E_NOTUP" "demo/.env not found: run ./demo.sh up first"
   DCG_USER=$(env_value DCG_APP_USERNAME)
   DCG_PASS=$(env_value DCG_APP_PASSWORD)
-  [ -n "$DCG_USER" ] && [ -n "$DCG_PASS" ] || die "$E_FAIL" "DCG_APP_USERNAME / DCG_APP_PASSWORD missing in demo/.env"
+  if [ -z "$DCG_USER" ] || [ -z "$DCG_PASS" ]; then
+    die "$E_FAIL" "DCG_APP_USERNAME / DCG_APP_PASSWORD missing in demo/.env"
+  fi
 }
 
 # api METHOD PATH [JSON-BODY]: sets HTTP_STATUS and HTTP_BODY. The credentials go to curl through
@@ -586,6 +588,13 @@ restore_model() {
   fi
 }
 
+# EXIT trap while the model is stopped: bring it back, keep the original exit code.
+restore_model_on_exit() {
+  local rc=$?
+  restore_model || true
+  exit "$rc"
+}
+
 cmd_check() {
   local model_off=0 a
   for a in "$@"; do
@@ -600,7 +609,7 @@ cmd_check() {
   if [ "$model_off" -eq 1 ]; then
     section "Model off: stop dcgaimodel"
     dc stop dcgaimodel
-    trap 'rc=$?; restore_model || true; exit $rc' EXIT
+    trap restore_model_on_exit EXIT
 
     section "1. Compatible change, model stopped"
     compatible_check "demo.sh --model-off"
