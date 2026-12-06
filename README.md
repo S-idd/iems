@@ -10,6 +10,7 @@ Linux / Windows WSL2 amd64). Needs Docker with Compose v2, ports 8080 and 8090 f
 git clone https://github.com/S-idd/iems.git && cd iems
 ./demo.sh up      # preflight, pull the public GHCR images, start, wait until healthy
 ./demo.sh check   # compatible change PASS, breaking change FAIL, AI model vs DCG
+./demo.sh run     # the presenter walkthrough: 6 acts, then a summary table
 ```
 
 IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
@@ -17,6 +18,10 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | Command | What it does |
 |---|---|
 | `./demo.sh help` | Every command, one line each, and the exit codes |
+| `./demo.sh pull` | Download every image (including the DCG CLI and Newman images) without starting anything |
+| `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
+| `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
+| `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh status` | Containers with health, plus the last shadow-inference line from DCG |
 | `./demo.sh logs [service]` | Follow logs (`iems`, `dcg`, `dcgaimodel`, `demo-init`; default all) |
 | `./demo.sh check --model-off` | Stop the model, re-run the compatible check, show DCG failing open, restart the model |
@@ -26,8 +31,23 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 
 Images default to `ghcr.io/s-idd/iems:main`, `ghcr.io/s-idd/dcg-contract-service:main` and
 `ghcr.io/s-idd/dcgaimodel:main`. Use another image (for example a local build) with
-`IEMS_IMAGE`, `DCG_IMAGE` or `DCGAIMODEL_IMAGE`, e.g. `DCGAIMODEL_IMAGE=dcgaimodel:local ./demo.sh up`.
+`IEMS_IMAGE`, `DCG_IMAGE`, `DCGAIMODEL_IMAGE`, `DCG_CLI_IMAGE` or `NEWMAN_IMAGE` (default
+`postman/newman:6.1.3-alpine`), e.g. `DCGAIMODEL_IMAGE=dcgaimodel:local ./demo.sh up`.
 Move the host ports with `IEMS_HOST_PORT` / `DCG_HOST_PORT`. Details: [demo/README.md](demo/README.md).
+
+### Presenting the demo
+
+Tip: run `./demo.sh pull` (or `up`) once before presenting; the first download can take ~8 minutes on a fresh machine.
+`./demo.sh run` then plays these acts in order (about 20 s of commands in all):
+
+1. **Stack health**: three healthy containers; the AI model has no host port, only DCG can reach it.
+2. **IEMS API (Newman)**: the Postman collection logs in and drives schools, students, scholarships and reports; the Notifications folder is skipped (it needs seeded data).
+3. **Contracts with the DCG CLI**: all 4 event contracts lint and stay compatible; a breaking fixture fails (EXPECTED FAIL) and `explain` says why and how to fix it.
+4. **DCG service check + AI table**: DCG decides PASS; three model seeds give advisory labels next to it.
+5. **Strict mode**: DCG refuses to store a breaking version (HTTP 422, EXPECTED FAIL), so it can never become "latest".
+6. **Fail-open**: with the model stopped, DCG still decides PASS; the AI is advisory and never blocks.
+
+Not in the Docker demo: the timeout / invalid-output / disagreement test adapters, the webhook, the Maven/Gradle gate, migrations, evidence replay and backup; those stay in the older native guides ([docs/iems-command-demo-dcg](docs/iems-command-demo-dcg/README.md)).
 
 
 A comprehensive school/college ERP system designed to support inclusive education with scholarships, accessibility reports, multi-tenant access, and real-time analytics.

@@ -11,6 +11,9 @@ DEMO_DIR="$ROOT/demo"
 COMPOSE_FILE="$DEMO_DIR/compose.yaml"
 ENV_FILE="$DEMO_DIR/.env"
 FIXTURES="$ROOT/scripts/dcg/fixtures"
+CONTRACTS="$ROOT/contracts"
+POSTMAN_DIR="$ROOT/postman"
+COMPOSE_PROJECT=iems-demo
 
 IEMS_HOST_PORT=${IEMS_HOST_PORT:-8080}
 DCG_HOST_PORT=${DCG_HOST_PORT:-8090}
@@ -54,17 +57,24 @@ ${C_BLD}./demo.sh${C_OFF}: IEMS + DCG contract-service + dcgaimodel on Docker (m
 Usage: ./demo.sh <command> [options]
 
   help               Show this screen (default).
+  pull               Download every image the demo uses, without starting anything.
   up                 Preflight checks, create demo/.env, pull images, start and wait until healthy.
+  run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
+                     Starts the stack first if needed. Pauses for Enter between acts on a terminal.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
-  check              Live DCG demo: compatible change PASS, breaking change FAIL, AI model vs DCG.
+  check [--contract <id>]
+                     Live DCG demo: compatible change PASS, breaking change FAIL, AI model vs DCG.
+                     <id> is a folder of contracts/ (default iems.enrollment).
   check --model-off  Stop dcgaimodel, run the compatible check, show DCG failing open, restart it.
+  cli <args...>      Run the DCG CLI image; contracts/ is mounted read-only at /work/contracts,
+                     e.g. ./demo.sh cli lint -p /work/contracts/iems.enrollment
   creds              Print the demo usernames and passwords (the only command that shows secrets).
   down               Stop and remove the containers; keep the data volumes.
   reset [--yes]      Remove containers AND volumes (asks y/N unless --yes). demo/.env is kept.
 
 URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
-Images (override with env vars): IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE
+Images (override with env vars): IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running
 EOF
@@ -95,16 +105,25 @@ image_var() {
     iems) echo IEMS_IMAGE ;;
     dcg) echo DCG_IMAGE ;;
     dcgaimodel) echo DCGAIMODEL_IMAGE ;;
+    cli) echo DCG_CLI_IMAGE ;;
+    newman) echo NEWMAN_IMAGE ;;
   esac
 }
 
+# cli and newman are not compose services: `run` and `cli` start them with docker run.
+# Newman is pinned to a release tag that is published for linux/amd64 and linux/arm64.
 default_image() {
   case $1 in
     iems) echo ghcr.io/s-idd/iems:main ;;
     dcg) echo ghcr.io/s-idd/dcg-contract-service:main ;;
     dcgaimodel) echo ghcr.io/s-idd/dcgaimodel:main ;;
+    cli) echo ghcr.io/s-idd/dcg-contract-cli:main ;;
+    newman) echo postman/newman:6.1.3-alpine ;;
   esac
 }
+
+COMPOSE_IMAGES='iems dcg dcgaimodel'
+TOOL_IMAGES='cli newman'
 
 # Same precedence as compose: shell environment, then demo/.env, then the default.
 image_for() {
@@ -172,8 +191,7 @@ check_port() {
   return 1
 }
 
-preflight() {
-  section "Preflight"
+preflight_docker() {
   command -v docker >/dev/null 2>&1 ||
     die "$E_PREFLIGHT" "docker not found. Install Docker Desktop (macOS/Windows+WSL2) or Docker Engine (Linux)."
   docker info >/dev/null 2>&1 ||
@@ -189,6 +207,11 @@ preflight() {
   [ "$major" -ge 2 ] ||
     die "$E_PREFLIGHT" "Compose $cv is too old; Compose v2 or newer is needed ('docker compose', not 'docker-compose')."
   ok "docker compose $cv"
+}
+
+preflight() {
+  section "Preflight"
+  preflight_docker
 
   local arch
   arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || echo '?')
@@ -232,35 +255,54 @@ pull_with_progress() {
   fi
 }
 
+# pull_one NAME [quiet]: docker pull one image; returns 1 (after explaining) if it is unusable.
+pull_one() {
+  local svc=$1 img var
+  img=$(image_for "$svc"); var=$(image_var "$svc")
+  if [ -t 1 ] && [ "${2:-}" != quiet ]; then
+    docker pull "$img" && { ok "$svc: $img"; return 0; }
+  elif docker pull -q "$img" >/dev/null 2>&1; then
+    ok "$svc: $img"
+    return 0
+  fi
+  if [ "$img" != "$(default_image "$svc")" ] && docker image inspect "$img" >/dev/null 2>&1; then
+    warn "$svc: $var=$img is not in a registry; using the local image"
+    return 0
+  fi
+  err "$svc: could not pull $img"
+  err "    check your network / registry login, or point $var at another image, e.g."
+  err "    $var=<image> ./demo.sh up"
+  return 1
+}
+
 pull_images() {
   section "Pulling images (not counted in the ${UP_TIMEOUT}s start timeout)"
-  local svc
-  for svc in iems dcg dcgaimodel; do
+  local svc failed=0
+  for svc in $COMPOSE_IMAGES $TOOL_IMAGES; do
     info "$svc: $(image_for "$svc")"
   done
   local t0=$SECONDS
-  if pull_with_progress; then
-    ok "images pulled in $(elapsed "$t0")"
-    return 0
+  if ! pull_with_progress; then
+    warn "pull failed; trying each image on its own to find which one"
+    for svc in $COMPOSE_IMAGES; do
+      pull_one "$svc" quiet || failed=1
+    done
   fi
-
-  warn "pull failed; trying each image on its own to find which one"
-  local failed=0 img var
-  for svc in iems dcg dcgaimodel; do
-    img=$(image_for "$svc"); var=$(image_var "$svc")
-    if docker pull "$img" >/dev/null 2>&1; then
-      ok "$svc: $img"
-    elif [ "$img" != "$(default_image "$svc")" ] && docker image inspect "$img" >/dev/null 2>&1; then
-      warn "$svc: $var=$img is not in a registry; using the local image"
-    else
-      err "$svc: could not pull $img"
-      err "    check your network / registry login, or point $var at another image, e.g."
-      err "    $var=<image> ./demo.sh up"
-      failed=1
-    fi
+  # The CLI and Newman images are used by `run` and `cli` with docker run, not by compose.
+  for svc in $TOOL_IMAGES; do
+    pull_one "$svc" || failed=1
   done
   [ "$failed" -eq 0 ] || exit "$E_PULL"
   ok "images ready in $(elapsed "$t0")"
+}
+
+cmd_pull() {
+  [ $# -eq 0 ] || die "$E_USAGE" "pull takes no arguments"
+  section "Docker"
+  preflight_docker
+  pull_images
+  say ""
+  say "  Nothing was started. Next: ./demo.sh up   (or ./demo.sh run for the presenter walkthrough)"
 }
 
 cmd_up() {
@@ -400,8 +442,63 @@ latest_version() {
   printf '%s\n' "$1" | sed -n 's/^v\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1
 }
 
-register_version() { # version fixture-file
-  api POST "/contracts/$CONTRACT_ID/versions" "$(printf '{"version":"%s","schema":%s}' "$1" "$(cat "$2")")"
+register_version() { # version schema-json
+  api POST "/contracts/$CONTRACT_ID/versions" "$(printf '{"version":"%s","schema":%s}' "$1" "$2")"
+}
+
+# --contract <id>: one of the folders of contracts/ with a v1.json.
+set_contract() {
+  case $1 in
+    ''|*[!A-Za-z0-9._-]*) die "$E_USAGE" "invalid contract id '$1'" ;;
+  esac
+  if [ ! -f "$CONTRACTS/$1/v1.json" ]; then
+    err "unknown contract '$1'. Choose one of:"
+    list_contracts | sed 's/^/      /' >&2
+    exit "$E_USAGE"
+  fi
+  CONTRACT_ID=$1
+}
+
+list_contracts() {
+  local d
+  for d in "$CONTRACTS"/*/; do
+    [ -f "$d/v1.json" ] && basename "$d"
+  done
+}
+
+# The compatible proposal (v2): iems.enrollment uses scripts/dcg/fixtures/compatible.json; the
+# other contracts get v1 plus the same optional field, sourceSystem (an additive change).
+# Sets SCHEMA and SCHEMA_DESC.
+SCHEMA=''
+SCHEMA_DESC=''
+compatible_schema() {
+  if [ "$CONTRACT_ID" = iems.enrollment ]; then
+    SCHEMA_DESC='scripts/dcg/fixtures/compatible.json (adds optional field sourceSystem)'
+    SCHEMA=$(cat "$FIXTURES/compatible.json")
+    return 0
+  fi
+  SCHEMA_DESC="contracts/$CONTRACT_ID/v1.json plus optional field sourceSystem"
+  if grep -q '"sourceSystem"' "$CONTRACTS/$CONTRACT_ID/v1.json"; then
+    die "$E_CHECK" "contracts/$CONTRACT_ID/v1.json already has sourceSystem; cannot build the demo v2"
+  fi
+  SCHEMA=$(awk '!done && /"properties"[[:space:]]*:[[:space:]]*[{][[:space:]]*$/ {
+                  print; print "    \"sourceSystem\": { \"type\": \"string\" },"; done = 1; next }
+                { print }
+                END { if (!done) exit 1 }' "$CONTRACTS/$CONTRACT_ID/v1.json") ||
+    die "$E_CHECK" "cannot find a '\"properties\": {' line in contracts/$CONTRACT_ID/v1.json"
+}
+
+# The breaking proposal: iems.enrollment uses scripts/dcg/fixtures/breaking.json; the other
+# contracts re-propose v1, which drops sourceSystem again (a removed field breaks consumers).
+# Sets SCHEMA and SCHEMA_DESC.
+breaking_schema() {
+  if [ "$CONTRACT_ID" = iems.enrollment ]; then
+    SCHEMA_DESC='scripts/dcg/fixtures/breaking.json (studentId integer -> string, drops sourceSystem)'
+    SCHEMA=$(cat "$FIXTURES/breaking.json")
+  else
+    SCHEMA_DESC="contracts/$CONTRACT_ID/v1.json again (drops sourceSystem)"
+    SCHEMA=$(cat "$CONTRACTS/$CONTRACT_ID/v1.json")
+  fi
 }
 
 # start_check BASE CANDIDATE TRIGGER: sets RUN_ID.
@@ -469,8 +566,9 @@ compatible_check() {
   if printf '%s\n' "$versions" | grep -qx v2; then
     ok "$CONTRACT_ID v2 is already registered (versions: $(printf '%s' "$versions" | tr '\n' ' '))"
   else
-    info "registering $CONTRACT_ID v2 from scripts/dcg/fixtures/compatible.json (adds optional field sourceSystem)"
-    register_version v2 "$FIXTURES/compatible.json"
+    compatible_schema
+    info "registering $CONTRACT_ID v2 from $SCHEMA_DESC"
+    register_version v2 "$SCHEMA"
     [ "$HTTP_STATUS" = 201 ] ||
       die "$E_CHECK" "registering v2 returned HTTP $HTTP_STATUS: $(json_str message "$HTTP_BODY")"
     ok "registered v2 (HTTP 201)"
@@ -497,8 +595,9 @@ breaking_check() {
   latest=$(latest_version "$versions")
   [ -n "$latest" ] || die "$E_CHECK" "no v<n> versions found for $CONTRACT_ID"
   next="v$(( latest + 1 ))"
-  info "registering scripts/dcg/fixtures/breaking.json as $CONTRACT_ID $next (studentId integer -> string, drops sourceSystem)"
-  register_version "$next" "$FIXTURES/breaking.json"
+  breaking_schema
+  info "registering $CONTRACT_ID $next from $SCHEMA_DESC"
+  register_version "$next" "$SCHEMA"
   case $HTTP_STATUS in
     422)
       printf '%sFAIL%s  DCG rejected registration of %s %s: HTTP 422 %s\n' \
@@ -595,42 +694,59 @@ restore_model_on_exit() {
   exit "$rc"
 }
 
+# Headings inside check: a section of their own, or (inside an act of `run`) a sub-heading.
+IN_RUN=0
+step() {
+  if [ "$IN_RUN" -eq 1 ]; then printf '\n%s-- %s%s\n' "$C_BLD" "$*" "$C_OFF"; else section "$*"; fi
+}
+
+# Stop the model, run the compatible check, require DCG's PASS plus a call_failed line, restart.
+model_off_demo() {
+  step "Model off: stop dcgaimodel"
+  dc stop dcgaimodel
+  trap restore_model_on_exit EXIT
+
+  step "Compatible change, model stopped"
+  compatible_check "demo.sh --model-off"
+
+  step "Fail-open"
+  local line
+  info "waiting for event=shadow_inference_call_failed run_id=$RUN_ID in the dcg logs"
+  line=$(wait_log "$RUN_ID" 'shadow_inference_call_failed|shadow_inference_prediction')
+  case $line in
+    *event=shadow_inference_call_failed*)
+      shadow_summary "$line"
+      say "  error_message=$(field error_message "$line")"
+      ok "DCG still decided PASS: the model call failed, and DCG logged it and moved on (fail-open)"
+      ;;
+    '') die "$E_CHECK" "no shadow_inference_call_failed line for run $RUN_ID after ${LOG_WAIT}s" ;;
+    *) die "$E_CHECK" "the model answered although it was stopped (run $RUN_ID)" ;;
+  esac
+
+  step "Model back on"
+  trap - EXIT
+  restore_model || exit "$E_CHECK"
+}
+
 cmd_check() {
-  local model_off=0 a
-  for a in "$@"; do
-    case $a in
+  local model_off=0
+  while [ $# -gt 0 ]; do
+    case $1 in
       --model-off) model_off=1 ;;
-      *) die "$E_USAGE" "unknown option for check: $a (only --model-off)" ;;
+      --contract)
+        [ $# -ge 2 ] || die "$E_USAGE" "--contract needs a contract id"
+        set_contract "$2"; shift ;;
+      --contract=*) set_contract "${1#--contract=}" ;;
+      *) die "$E_USAGE" "unknown option for check: $1 (--contract <id>, --model-off)" ;;
     esac
+    shift
   done
   require_running
   load_dcg_creds
+  info "contract: $CONTRACT_ID"
 
   if [ "$model_off" -eq 1 ]; then
-    section "Model off: stop dcgaimodel"
-    dc stop dcgaimodel
-    trap restore_model_on_exit EXIT
-
-    section "1. Compatible change, model stopped"
-    compatible_check "demo.sh --model-off"
-
-    section "Fail-open"
-    local line
-    info "waiting for event=shadow_inference_call_failed run_id=$RUN_ID in the dcg logs"
-    line=$(wait_log "$RUN_ID" 'shadow_inference_call_failed|shadow_inference_prediction')
-    case $line in
-      *event=shadow_inference_call_failed*)
-        shadow_summary "$line"
-        say "  error_message=$(field error_message "$line")"
-        ok "DCG still decided PASS: the model call failed, and DCG logged it and moved on (fail-open)"
-        ;;
-      '') die "$E_CHECK" "no shadow_inference_call_failed line for run $RUN_ID after ${LOG_WAIT}s" ;;
-      *) die "$E_CHECK" "the model answered although it was stopped (run $RUN_ID)" ;;
-    esac
-
-    section "Model back on"
-    trap - EXIT
-    restore_model || exit "$E_CHECK"
+    model_off_demo
     return 0
   fi
 
@@ -647,6 +763,246 @@ cmd_check() {
 
   section "3. AI model (advisory) vs DCG (authoritative) for run $pass_run"
   shadow_table "$pass_run"
+}
+
+# ---------------------------------------------------------------------------------------------
+# cli: the DCG CLI image, with contracts/ read-only at /work/contracts and no network.
+
+# cli_docker [docker-run options...] -- [image arguments...]
+cli_docker() {
+  local opts=() tty=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do opts+=("$1"); shift; done
+  [ $# -eq 0 ] || shift
+  if [ -t 0 ] && [ -t 1 ]; then tty=(-t); fi
+  docker run --rm ${tty[@]+"${tty[@]}"} --network none \
+    -v "$CONTRACTS:/work/contracts:ro" ${opts[@]+"${opts[@]}"} \
+    "$(image_for cli)" "$@"
+}
+
+cmd_cli() {
+  [ $# -gt 0 ] || die "$E_USAGE" "usage: ./demo.sh cli <args...>, e.g. ./demo.sh cli lint -p /work/contracts/iems.enrollment (or: ./demo.sh cli --help)"
+  command -v docker >/dev/null 2>&1 || die "$E_PREFLIGHT" "docker not found"
+  cli_docker -- "$@"
+}
+
+# ---------------------------------------------------------------------------------------------
+# run: the presenter walkthrough
+
+stack_healthy() {
+  local svc
+  for svc in iems dcg dcgaimodel; do
+    [ "$(service_health "$svc")" = healthy ] || return 1
+  done
+}
+
+http_code() { curl -sS -o /dev/null --max-time 10 -w '%{http_code}' "$1" 2>/dev/null || true; }
+
+# Act 1: three healthy services; IEMS and DCG answer on loopback; the model has no host port but
+# answers its readiness probe inside its own container.
+act_health() {
+  ps_table
+  say ""
+  local svc h bad=0 code ports
+  for svc in iems dcg dcgaimodel; do
+    h=$(service_health "$svc")
+    if [ "$h" = healthy ]; then ok "$svc is healthy"; else err "$svc: ${h:-not running}"; bad=1; fi
+  done
+  code=$(http_code "$IEMS_URL/actuator/health")
+  if [ "$code" = 200 ]; then ok "IEMS $IEMS_URL/actuator/health -> HTTP 200"; else err "IEMS health -> HTTP ${code:-none}"; bad=1; fi
+  code=$(http_code "$DCG_URL/actuator/health")
+  if [ "$code" = 200 ]; then ok "DCG  $DCG_URL/actuator/health -> HTTP 200"; else err "DCG health -> HTTP ${code:-none}"; bad=1; fi
+  ports=$(dc ps --format '{{.Ports}}' dcgaimodel 2>/dev/null || true)
+  case $ports in
+    *'->'*) err "dcgaimodel publishes a host port ($ports); it must stay internal"; bad=1 ;;
+    *) ok "dcgaimodel has no host port (${ports:-none}): only DCG reaches it, on the internal shadow network" ;;
+  esac
+  if dc exec -T dcgaimodel /usr/local/bin/dcgaimodel healthcheck >/dev/null 2>&1; then
+    ok "dcgaimodel answers GET /health/ready inside its own container"
+  else
+    err "dcgaimodel readiness probe failed"; bad=1
+  fi
+  return "$bad"
+}
+
+# Act 2: the IEMS Postman collection through the Newman image, on the compose network.
+NEWMAN_FOLDERS='Authentication|Schools|Students|Scholarships|Accessibility Reports|Demo cleanup'
+act_newman() {
+  local net
+  net=$(docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter label=com.docker.compose.network=app --format '{{.Name}}' | head -n 1)
+  [ -n "$net" ] || die "$E_NOTUP" "the demo's app network is missing: ./demo.sh up"
+  info "postman/iems-api-collection.json with $(image_for newman), on network $net (baseUrl http://iems:8080)"
+  info "folders: $(printf '%s' "$NEWMAN_FOLDERS" | sed 's/|/, /g')"
+  warn "Notifications folder skipped: it needs a notification row seeded into the IEMS database (postman/README.md)"
+
+  local pw color=off out rc=0
+  pw=$(env_value IEMS_DEMO_ADMIN_PASSWORD)
+  [ -n "$pw" ] || die "$E_FAIL" "IEMS_DEMO_ADMIN_PASSWORD missing in demo/.env"
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then color=on; fi
+
+  # The password reaches the container as an environment variable (only its name is on the docker
+  # command line) and becomes a Postman environment file in the container's own /tmp.
+  # shellcheck disable=SC2016  # $ADMIN_PW and friends expand inside the container
+  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS docker run --rm -e ADMIN_PW -e FOLDERS --network "$net" \
+    -v "$POSTMAN_DIR:/etc/newman:ro" --entrypoint sh "$(image_for newman)" -c '
+      set -e
+      umask 077
+      printf "{\"values\":[{\"key\":\"adminPassword\",\"value\":\"%s\",\"enabled\":true}]}" "$ADMIN_PW" > /tmp/env.json
+      unset ADMIN_PW
+      color=$1
+      set --
+      IFS="|"
+      for f in $FOLDERS; do set -- "$@" --folder "$f"; done
+      unset IFS
+      exec newman run iems-api-collection.json --environment /tmp/env.json \
+        --env-var baseUrl=http://iems:8080 "$@" --reporter-cli-no-console --color "$color"
+    ' sh "$color" 2>&1) || rc=$?
+  printf '%s\n' "$out"
+
+  local req asrt
+  req=$(printf '%s\n' "$out" | sed -n 's/.*requests[^0-9]*\([0-9][0-9]*\)[^0-9]*\([0-9][0-9]*\).*/\1 executed, \2 failed/p' | head -n 1)
+  asrt=$(printf '%s\n' "$out" | sed -n 's/.*assertions[^0-9]*\([0-9][0-9]*\)[^0-9]*\([0-9][0-9]*\).*/\1 executed, \2 failed/p' | head -n 1)
+  say ""
+  say "  Requests: ${req:-?}; assertions: ${asrt:-?}. Notifications folder skipped: needs seeded data."
+  if [ "$rc" -ne 0 ]; then err "newman exited with $rc"; return 1; fi
+}
+
+# Act 3: the DCG CLI image, offline. Lint + compatibility for every contract (PASS), then the
+# breaking fixture recorded into a throw-away SQLite file in the container's tmpfs and explained.
+act_cli() {
+  local ids
+  ids=$(list_contracts | tr '\n' ' ')
+  info "image $(image_for cli); no network; contracts/ and scripts/dcg/fixtures/ mounted read-only"
+  # shellcheck disable=SC2016,SC2086  # expands inside the container; $ids is a word list
+  cli_docker -v "$FIXTURES:/work/fixtures:ro" --entrypoint sh -- -c '
+    bad=0
+    for id in "$@"; do
+      printf "\n$ contract lint -p /work/contracts/%s\n" "$id"
+      java -jar /app/contract-cli.jar lint -p "/work/contracts/$id" 2>&1 || bad=1
+      printf "$ contract check-compat --base %s/v1.json --candidate %s/candidate.json\n" "$id" "$id"
+      java -jar /app/contract-cli.jar check-compat --base "/work/contracts/$id/v1.json" \
+        --candidate "/work/contracts/$id/candidate.json" 2>&1 || bad=1
+    done
+    printf "\n$ contract check-compat --base iems.enrollment/v1.json --candidate fixtures/compatible.json   (adds optional sourceSystem)\n"
+    java -jar /app/contract-cli.jar check-compat --base /work/contracts/iems.enrollment/v1.json \
+      --candidate /work/fixtures/compatible.json 2>&1 || bad=1
+    exit "$bad"
+  ' sh $ids || { err "a lint or compatibility check failed"; return 1; }
+  ok "all $(printf '%s' "$ids" | wc -w | tr -d ' ') contracts lint clean and are compatible"
+
+  step "Breaking fixture: scripts/dcg/fixtures/breaking.json"
+  # The CLI does not print the run id and the image has no sqlite3: record into tmpfs, take the
+  # UUIDs found in that file, and explain the one that is a run. Nothing touches the host.
+  # shellcheck disable=SC2016  # expands inside the container
+  cli_docker -v "$FIXTURES:/work/fixtures:ro" --tmpfs /work/db:rw,mode=1777 --entrypoint sh -- -c '
+    J="java -jar /app/contract-cli.jar"
+    printf "$ contract check-compat --base iems.enrollment/v1.json --candidate fixtures/breaking.json --record-db <tmpfs>\n"
+    rc=0
+    $J check-compat --base /work/contracts/iems.enrollment/v1.json --candidate /work/fixtures/breaking.json \
+      --contract-id iems.enrollment --record-db /work/db/checks.db 2>/work/db/err.log || rc=$?
+    if [ "$rc" -ne 1 ]; then echo "expected exit 1 (FAIL), got $rc"; cat /work/db/err.log; exit 10; fi
+    echo "(exit 1: the CLI blocks this change)"
+    for id in $(grep -aoE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" /work/db/checks.db | sort -u); do
+      out=$($J explain --db /work/db/checks.db --run "$id" 2>/dev/null || true)
+      [ -n "$out" ] || continue
+      printf "\n$ contract explain --run %s\n%s\n" "$id" "$out"
+      case $out in *"Breaking Change Detected"*) exit 0 ;; esac
+      exit 11
+    done
+    echo "no recorded run found"
+    exit 12
+  ' || { err "the breaking fixture was not rejected and explained as expected"; return 1; }
+}
+
+# Act 4: compatible check through the DCG service, plus the AI shadow table for that run.
+act_service_check() {
+  step "Compatible change: $CONTRACT_ID v1 -> v2"
+  compatible_check "demo.sh run"
+  local pass_run=$RUN_ID
+  step "AI model (advisory) vs DCG (authoritative) for run $pass_run"
+  shadow_table "$pass_run"
+}
+
+# Act 5: the breaking version is refused at registration (HTTP 422).
+act_strict() {
+  step "Breaking change: $CONTRACT_ID"
+  breaking_check
+}
+
+# Act 6: model stopped, DCG still decides.
+act_fail_open() { model_off_demo; }
+
+# function|title|what this shows|expected result
+ACTS='act_health|Stack health|Three containers healthy; IEMS and DCG answer on loopback; the AI model has no host port.|PASS
+act_newman|IEMS API smoke tests (Newman)|The IEMS REST API works end to end: login, schools, students, scholarships, accessibility reports.|PASS
+act_cli|Contracts with the DCG CLI|All 4 IEMS event contracts lint and stay compatible; a breaking fixture fails with a readable explanation.|EXPECTED FAIL
+act_service_check|DCG service check + AI shadow table|DCG decides PASS for a compatible version; the AI model gives 3 advisory seed predictions next to it.|PASS
+act_strict|Strict mode rejects a breaking version|DCG refuses to store a breaking version: HTTP 422 with the reasons; nothing is registered.|EXPECTED FAIL
+act_fail_open|Fail-open: model off|With the AI model stopped, DCG still decides PASS and only logs the failed advisory call.|PASS'
+
+cmd_run() {
+  local pause=1
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --no-pause) pause=0 ;;
+      *) die "$E_USAGE" "unknown option for run: $1 (only --no-pause)" ;;
+    esac
+    shift
+  done
+  if [ ! -t 0 ] || [ ! -t 1 ]; then pause=0; fi
+  command -v curl >/dev/null 2>&1 || die "$E_PREFLIGHT" "curl is required for run"
+
+  local t_all=$SECONDS
+  if stack_healthy; then
+    ok "the stack is already running and healthy"
+  else
+    info "the stack is not running (or not healthy): starting it with ./demo.sh up"
+    cmd_up
+  fi
+  load_dcg_creds
+  CONTRACT_ID=iems.enrollment
+  IN_RUN=1
+
+  local total n=0 fn title what expect res t0 dt rc bad=0 rows=''
+  total=$(printf '%s\n' "$ACTS" | wc -l | tr -d ' ')
+  while IFS='|' read -r fn title what expect <&3; do
+    n=$(( n + 1 ))
+    if [ "$pause" -eq 1 ] && [ "$n" -gt 1 ]; then
+      printf '\n%sPress Enter for act %s/%s: %s%s ' "$C_BLD" "$n" "$total" "$title" "$C_OFF"
+      read -r _ || true
+    fi
+    printf '\n%s%s=== Act %s/%s: %s ===%s\n' "$C_BLD" "$C_BLU" "$n" "$total" "$title" "$C_OFF"
+    say "What this shows: $what"
+    t0=$SECONDS
+    set +e
+    ( set -e; "$fn" )
+    rc=$?
+    set -e
+    dt=$(( SECONDS - t0 ))
+    if [ "$rc" -eq 0 ]; then res=$expect; else res=FAIL; bad=1; fi
+    case $res in
+      PASS) printf '\n%sAct %s: PASS%s (%ss)\n' "$C_GRN$C_BLD" "$n" "$C_OFF" "$dt" ;;
+      'EXPECTED FAIL') printf '\n%sAct %s: EXPECTED FAIL%s (the breaking change was blocked, as intended; %ss)\n' "$C_YEL$C_BLD" "$n" "$C_OFF" "$dt" ;;
+      *) printf '\n%sAct %s: FAIL%s (expected %s; %ss)\n' "$C_RED$C_BLD" "$n" "$C_OFF" "$expect" "$dt" ;;
+    esac
+    rows="$rows$n|$title|$expect|$res|${dt}s
+"
+  done 3<<ACTS_EOF
+$ACTS
+ACTS_EOF
+
+  section "Summary"
+  printf '  %-2s %-40s %-14s %-14s %s\n' '#' ACT EXPECTED RESULT TIME
+  printf '%s' "$rows" | while IFS='|' read -r n title expect res dt; do
+    [ -n "$n" ] || continue
+    printf '  %-2s %-40s %-14s %-14s %s\n' "$n" "$title" "$expect" "$res" "$dt"
+  done
+  say "  total $(elapsed "$t_all")"
+  if [ "$bad" -ne 0 ]; then
+    err "at least one act did not give its expected result (see above; ./demo.sh logs <service>)"
+    exit "$E_CHECK"
+  fi
+  ok "every act gave its expected result"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -700,7 +1056,10 @@ main() {
   [ $# -eq 0 ] || shift
   case $cmd in
     help|-h|--help) usage ;;
+    pull) cmd_pull "$@" ;;
     up) cmd_up "$@" ;;
+    run) cmd_run "$@" ;;
+    cli) cmd_cli "$@" ;;
     status) cmd_status "$@" ;;
     logs) cmd_logs "$@" ;;
     check) cmd_check "$@" ;;

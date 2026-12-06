@@ -12,6 +12,8 @@ on:
       # `./demo.sh check` reads these too.
       - "scripts/dcg/fixtures/**"
       - "contracts/**"
+      # `./demo.sh run` runs this collection with Newman.
+      - "postman/iems-api-collection.json"
 
 permissions:
   contents: read
@@ -50,6 +52,9 @@ jobs:
       - name: ./demo.sh help
         run: ./demo.sh help
 
+      - name: ./demo.sh pull
+        run: ./demo.sh pull
+
       - name: ./demo.sh up
         run: ./demo.sh up
 
@@ -61,6 +66,18 @@ jobs:
 
       - name: ./demo.sh check --model-off
         run: ./demo.sh check --model-off
+
+      - name: ./demo.sh check --contract iems.scholarship
+        run: ./demo.sh check --contract iems.scholarship
+
+      - name: ./demo.sh cli lint
+        run: ./demo.sh cli lint -p /work/contracts/iems.enrollment
+
+      - name: ./demo.sh run --no-pause
+        run: ./demo.sh run --no-pause
+
+      - name: ./demo.sh run --no-pause (re-run on the same data)
+        run: ./demo.sh run --no-pause
 
       - name: ./demo.sh status
         run: ./demo.sh status
