@@ -1,5 +1,9 @@
 # Demo stack: IEMS + DCG + AI model
 
+**Start here:** [`./demo.sh`](../demo.sh) at the repo root wraps everything below
+(`./demo.sh up`, `./demo.sh check`, ...). See [Demo in 3 commands](../README.md#demo-in-3-commands).
+The rest of this page is what it does under the hood.
+
 `demo/compose.yaml` runs three services on one machine (macOS ARM64 or Linux/WSL2 amd64):
 
 | Service | Image (override) | Host port | Role |
