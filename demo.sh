@@ -10,10 +10,22 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 DEMO_DIR="$ROOT/demo"
 COMPOSE_FILE="$DEMO_DIR/compose.yaml"
 ENV_FILE="$DEMO_DIR/.env"
+IMAGES_FILE="$DEMO_DIR/images.env"
 FIXTURES="$ROOT/scripts/dcg/fixtures"
 CONTRACTS="$ROOT/contracts"
 POSTMAN_DIR="$ROOT/postman"
 COMPOSE_PROJECT=iems-demo
+
+# The image variables as the shell gave them, before export_images exports resolved values.
+# (read through eval in image_with_source)
+# shellcheck disable=SC2034
+{
+  SHELL_IEMS_IMAGE=${IEMS_IMAGE:-}
+  SHELL_DCG_IMAGE=${DCG_IMAGE:-}
+  SHELL_DCGAIMODEL_IMAGE=${DCGAIMODEL_IMAGE:-}
+  SHELL_DCG_CLI_IMAGE=${DCG_CLI_IMAGE:-}
+  SHELL_NEWMAN_IMAGE=${NEWMAN_IMAGE:-}
+}
 
 IEMS_HOST_PORT=${IEMS_HOST_PORT:-8080}
 DCG_HOST_PORT=${DCG_HOST_PORT:-8090}
@@ -59,6 +71,8 @@ Usage: ./demo.sh <command> [options]
   help               Show this screen (default).
   pull               Download every image the demo uses, without starting anything.
   up                 Preflight checks, create demo/.env, pull images, start and wait until healthy.
+  versions           Each image in use, where it came from (env / .env / images.env / default)
+                     and its source commit (org.opencontainers.image.revision).
   run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
                      Starts the stack first if needed. Pauses for Enter between acts on a terminal.
   status             Containers with their health, plus the last shadow-inference line from DCG.
@@ -74,7 +88,8 @@ Usage: ./demo.sh <command> [options]
   reset [--yes]      Remove containers AND volumes (asks y/N unless --yes). demo/.env is kept.
 
 URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
-Images (override with env vars): IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
+Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
+with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running
 EOF
@@ -100,6 +115,18 @@ env_value() {
   sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
 }
 
+# Value of KEY in demo/images.env (the pinned digests), the same way.
+pinned_value() {
+  [ -f "$IMAGES_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$IMAGES_FILE" | tail -n 1
+}
+
+# The tag a pinned digest was resolved from, from its comment in demo/images.env.
+pinned_tag() {
+  [ -f "$IMAGES_FILE" ] || return 0
+  sed -n "s/^# $1: tag=\([^ ]*\).*/\1/p" "$IMAGES_FILE" | tail -n 1
+}
+
 image_var() {
   case $1 in
     iems) echo IEMS_IMAGE ;;
@@ -111,6 +138,7 @@ image_var() {
 }
 
 # cli and newman are not compose services: `run` and `cli` start them with docker run.
+# These are the fallbacks only: demo/images.env normally pins every image to a digest.
 # Newman is pinned to a release tag that is published for linux/amd64 and linux/arm64.
 default_image() {
   case $1 in
@@ -125,14 +153,34 @@ default_image() {
 COMPOSE_IMAGES='iems dcg dcgaimodel'
 TOOL_IMAGES='cli newman'
 
-# Same precedence as compose: shell environment, then demo/.env, then the default.
-image_for() {
+# Where an image comes from, first match wins: the shell environment ("env"), demo/.env
+# (".env"), the pinned digest in demo/images.env ("images.env"), the built-in :main default
+# ("default"). Prints "<source> <image>".
+image_with_source() {
   local var value
   var=$(image_var "$1")
-  value=$(eval "printf '%s' \"\${$var:-}\"")
-  [ -n "$value" ] || value=$(env_value "$var")
-  [ -n "$value" ] || value=$(default_image "$1")
-  printf '%s\n' "$value"
+  value=$(eval "printf '%s' \"\$SHELL_$var\"")
+  if [ -n "$value" ]; then printf 'env %s\n' "$value"; return 0; fi
+  value=$(env_value "$var")
+  if [ -n "$value" ]; then printf '.env %s\n' "$value"; return 0; fi
+  value=$(pinned_value "$var")
+  if [ -n "$value" ]; then printf 'images.env %s\n' "$value"; return 0; fi
+  printf 'default %s\n' "$(default_image "$1")"
+}
+
+image_for() { image_with_source "$1" | cut -d' ' -f2-; }
+image_source() { image_with_source "$1" | cut -d' ' -f1; }
+
+# compose reads IEMS_IMAGE etc. from the shell, then demo/.env, then falls back to its :main
+# defaults; it knows nothing about demo/images.env. Export the resolved images so compose uses
+# exactly what image_for says (a shell or demo/.env value resolves to itself, so their
+# precedence is unchanged).
+export_images() {
+  local svc var
+  for svc in $COMPOSE_IMAGES; do
+    var=$(image_var "$svc")
+    eval "export $var=\"\$(image_for \"\$svc\")\""
+  done
 }
 
 # "running" services of this project, one per line.
@@ -257,7 +305,7 @@ pull_with_progress() {
 
 # pull_one NAME [quiet]: docker pull one image; returns 1 (after explaining) if it is unusable.
 pull_one() {
-  local svc=$1 img var
+  local svc=$1 img var local_ok
   img=$(image_for "$svc"); var=$(image_var "$svc")
   if [ -t 1 ] && [ "${2:-}" != quiet ]; then
     docker pull "$img" && { ok "$svc: $img"; return 0; }
@@ -265,7 +313,8 @@ pull_one() {
     ok "$svc: $img"
     return 0
   fi
-  if [ "$img" != "$(default_image "$svc")" ] && docker image inspect "$img" >/dev/null 2>&1; then
+  case $(image_source "$svc") in env|.env) local_ok=1 ;; *) local_ok=0 ;; esac
+  if [ "$local_ok" -eq 1 ] && docker image inspect "$img" >/dev/null 2>&1; then
     warn "$svc: $var=$img is not in a registry; using the local image"
     return 0
   fi
@@ -279,7 +328,7 @@ pull_images() {
   section "Pulling images (not counted in the ${UP_TIMEOUT}s start timeout)"
   local svc failed=0
   for svc in $COMPOSE_IMAGES $TOOL_IMAGES; do
-    info "$svc: $(image_for "$svc")"
+    info "$svc: $(image_for "$svc")   ($(image_source "$svc"))"
   done
   local t0=$SECONDS
   if ! pull_with_progress; then
@@ -1006,6 +1055,66 @@ ACTS_EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# versions
+
+REVISION_LABEL=org.opencontainers.image.revision
+
+# revision_of IMAGE: "<revision> <where>", read from the local image if it is there, else from
+# the registry for the Docker engine's architecture. "-" = the image has no revision label,
+# "?" = not pulled and the registry could not be read.
+revision_of() {
+  local img=$1 rev arch
+  if rev=$(docker image inspect --format "{{index .Config.Labels \"$REVISION_LABEL\"}}" "$img" 2>/dev/null); then
+    printf '%s local\n' "${rev:--}"
+    return 0
+  fi
+  arch=$(docker info --format '{{.Architecture}}' 2>/dev/null || true)
+  case $arch in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  if rev=$(docker buildx imagetools inspect "$img" \
+      --format "{{with index .Image \"linux/$arch\"}}{{index .Config.Labels \"$REVISION_LABEL\"}}{{end}}" 2>/dev/null); then
+    printf '%s registry\n' "${rev:--}"
+    return 0
+  fi
+  printf '? unavailable\n'
+}
+
+cmd_versions() {
+  [ $# -eq 0 ] || die "$E_USAGE" "versions takes no arguments"
+  command -v docker >/dev/null 2>&1 || die "$E_PREFLIGHT" "docker not found"
+  section "Demo images (precedence: env > demo/.env > demo/images.env > default)"
+  local svc var src img rv rev where tag running
+  for svc in $COMPOSE_IMAGES $TOOL_IMAGES; do
+    var=$(image_var "$svc")
+    src=$(image_source "$svc"); img=$(image_for "$svc")
+    rv=$(revision_of "$img"); rev=${rv%% *}; where=${rv#* }
+    printf '\n  %s%-11s%s %-17s from %s\n' "$C_BLD" "$svc" "$C_OFF" "$var" "$src"
+    say "    image     $img"
+    if [ "$src" = images.env ]; then
+      tag=$(pinned_tag "$var")
+      [ -z "$tag" ] || say "    pinned    from $tag"
+    fi
+    say "    revision  $rev   ($REVISION_LABEL, read from the $where image)"
+    case " $COMPOSE_IMAGES " in
+      *" $svc "*)
+        running=$(dc ps --status running --format '{{.Service}} {{.Image}}' 2>/dev/null |
+          awk -v s="$svc" '$1 == s { print $2 }' || true)
+        if [ -z "$running" ]; then
+          say "    running   (not running)"
+        elif [ "$running" = "$img" ]; then
+          say "    running   yes, this image"
+        else
+          warn "$svc runs $running, not the image above: ./demo.sh up to switch"
+        fi
+        ;;
+    esac
+  done
+  say ""
+  case $(image_source iems)$(image_source dcg)$(image_source dcgaimodel)$(image_source cli)$(image_source newman) in
+    *default*) warn "some images are not pinned (source 'default' = moving :main tag); scripts/dev/update-images.sh pins them" ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------------------------
 # creds / down / reset
 
 cmd_creds() {
@@ -1054,11 +1163,13 @@ cmd_reset() {
 main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
+  export_images
   case $cmd in
     help|-h|--help) usage ;;
     pull) cmd_pull "$@" ;;
     up) cmd_up "$@" ;;
     run) cmd_run "$@" ;;
+    versions) cmd_versions "$@" ;;
     cli) cmd_cli "$@" ;;
     status) cmd_status "$@" ;;
     logs) cmd_logs "$@" ;;

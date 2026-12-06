@@ -22,6 +22,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
+| `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
 | `./demo.sh status` | Containers with health, plus the last shadow-inference line from DCG |
 | `./demo.sh logs [service]` | Follow logs (`iems`, `dcg`, `dcgaimodel`, `demo-init`; default all) |
 | `./demo.sh check --model-off` | Stop the model, re-run the compatible check, show DCG failing open, restart the model |
@@ -29,11 +30,19 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh down` | Stop the containers, keep the data |
 | `./demo.sh reset [--yes]` | Remove containers and data volumes (asks first unless `--yes`) |
 
-Images default to `ghcr.io/s-idd/iems:main`, `ghcr.io/s-idd/dcg-contract-service:main` and
-`ghcr.io/s-idd/dcgaimodel:main`. Use another image (for example a local build) with
-`IEMS_IMAGE`, `DCG_IMAGE`, `DCGAIMODEL_IMAGE`, `DCG_CLI_IMAGE` or `NEWMAN_IMAGE` (default
-`postman/newman:6.1.3-alpine`), e.g. `DCGAIMODEL_IMAGE=dcgaimodel:local ./demo.sh up`.
+Every image is pinned to a multi-arch digest in [demo/images.env](demo/images.env), resolved from
+`ghcr.io/s-idd/{iems,dcg-contract-service,dcgaimodel,dcg-contract-cli}:main` and
+`postman/newman:6.1.3-alpine`. Use another image (for example a local build) with `IEMS_IMAGE`,
+`DCG_IMAGE`, `DCGAIMODEL_IMAGE`, `DCG_CLI_IMAGE` or `NEWMAN_IMAGE`, in the shell or in `demo/.env`,
+e.g. `DCGAIMODEL_IMAGE=dcgaimodel:local ./demo.sh up`. Order: shell, `demo/.env`,
+`demo/images.env`, then the `:main` default.
 Move the host ports with `IEMS_HOST_PORT` / `DCG_HOST_PORT`. Details: [demo/README.md](demo/README.md).
+
+### Updating the demo images
+
+1. `scripts/dev/update-images.sh` re-pins `demo/images.env` to the current `:main` digests and prints old → new.
+2. `./demo.sh reset --yes && ./demo.sh run --no-pause` checks the new images end to end.
+3. Commit `demo/images.env` and open a PR; the weekly "demo-e2e (latest :main)" workflow warns before you need to.
 
 ### Presenting the demo
 

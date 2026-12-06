@@ -11,7 +11,10 @@
 # Ports (host side, loopback only): IEMS 127.0.0.1:8080, DCG 127.0.0.1:8090.
 # dcgaimodel has no host port: it is reachable only from dcg on the internal "shadow" network.
 #
-# Images are multi-arch (linux/amd64 + linux/arm64). Override any of them for local builds:
+# Images are multi-arch (linux/amd64 + linux/arm64). ./demo.sh pins them by index digest from
+# demo/images.env (scripts/dev/update-images.sh rewrites it) and exports IEMS_IMAGE, DCG_IMAGE
+# and DCGAIMODEL_IMAGE. The :main defaults below are only the fallback for a plain
+# `docker compose` without demo.sh. Override any of them for local builds:
 #   IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE
 #
 # DCG is authoritative (it decides PASS/FAIL). dcgaimodel is advisory only: DCG calls it after a

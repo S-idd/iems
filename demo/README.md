@@ -23,7 +23,9 @@ curl -fsS http://127.0.0.1:8090/actuator/health
 docker compose -f demo/compose.yaml down -v       # removes containers, networks and volumes
 ```
 
-All three default images are public on GHCR. To try a local build of one of them instead, set its
+`./demo.sh` uses the digests pinned in `demo/images.env` (see "Updating the demo images" in the
+top-level README); a plain `docker compose` as above uses the `:main` tags unless you export the
+variables. All three images are public on GHCR. To try a local build of one of them instead, set its
 variable, for example:
 
 ```bash

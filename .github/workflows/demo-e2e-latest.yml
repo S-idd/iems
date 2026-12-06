@@ -1,0 +1,19 @@
+name: demo-e2e (latest :main)
+
+# The same end-to-end demo as demo-e2e.yml, but on the moving :main images instead of the digests
+# pinned in demo/images.env, so upstream breakage shows up here before anyone re-pins with
+# scripts/dev/update-images.sh. A failure here does not affect users: they get the pinned images.
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo-e2e-latest:
+    name: demo-e2e (latest :main)
+    uses: ./.github/workflows/demo-e2e.yml
+    with:
+      images: latest

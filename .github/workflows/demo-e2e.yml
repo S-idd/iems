@@ -1,14 +1,31 @@
 name: Demo end-to-end
 
 # Runs the whole demo exactly as a user would (./demo.sh), on a native amd64 and a native arm64
-# runner, against the public GHCR images.
+# runner, against the public images.
+#
+# images: pinned (default) uses the digests in demo/images.env, which is what users get.
+#         latest overrides them with the moving :main tags (Newman keeps its release tag); the
+#         weekly demo-e2e-latest.yml runs it, so upstream breakage shows up before re-pinning.
 on:
   workflow_dispatch:
+    inputs:
+      images:
+        description: "pinned (demo/images.env) or latest (:main tags)"
+        type: choice
+        options: [pinned, latest]
+        default: pinned
+  workflow_call:
+    inputs:
+      images:
+        type: string
+        default: pinned
   pull_request:
     paths:
       - "demo/**"
       - "demo.sh"
+      - "scripts/dev/update-images.sh"
       - ".github/workflows/demo-e2e.yml"
+      - ".github/workflows/demo-e2e-latest.yml"
       # `./demo.sh check` reads these too.
       - "scripts/dcg/fixtures/**"
       - "contracts/**"
@@ -19,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: demo-e2e-${{ github.ref }}
+  group: demo-e2e-${{ inputs.images || 'pinned' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,9 +54,31 @@ jobs:
             runner: ubuntu-24.04-arm
     env:
       NO_COLOR: "1"
+      IMAGES: ${{ inputs.images || 'pinned' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Image selection
+        run: |
+          case $IMAGES in
+            pinned)
+              # Every image must be pinned to a full sha256 digest.
+              n=$(grep -cE '^(IEMS|DCG|DCGAIMODEL|DCG_CLI|NEWMAN)_IMAGE=[^@[:space:]]+@sha256:[0-9a-f]{64}$' demo/images.env || true)
+              echo "pinned images in demo/images.env: $n of 5"
+              [ "$n" -eq 5 ]
+              ;;
+            latest)
+              {
+                echo "IEMS_IMAGE=ghcr.io/s-idd/iems:main"
+                echo "DCG_IMAGE=ghcr.io/s-idd/dcg-contract-service:main"
+                echo "DCGAIMODEL_IMAGE=ghcr.io/s-idd/dcgaimodel:main"
+                echo "DCG_CLI_IMAGE=ghcr.io/s-idd/dcg-contract-cli:main"
+                echo "NEWMAN_IMAGE=$(sed -n 's/^# NEWMAN_IMAGE: tag=\([^ ]*\).*/\1/p' demo/images.env)"
+              } | tee -a "$GITHUB_ENV"
+              ;;
+            *) echo "::error::images must be pinned or latest, not '$IMAGES'"; exit 1 ;;
+          esac
 
       - name: Shellcheck
         run: |
@@ -47,13 +86,16 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           fi
           shellcheck --version | head -n 2
-          shellcheck demo.sh demo/init-env.sh
+          shellcheck demo.sh demo/init-env.sh scripts/dev/update-images.sh
 
       - name: ./demo.sh help
         run: ./demo.sh help
 
       - name: ./demo.sh pull
         run: ./demo.sh pull
+
+      - name: ./demo.sh versions
+        run: ./demo.sh versions
 
       - name: ./demo.sh up
         run: ./demo.sh up
@@ -81,6 +123,12 @@ jobs:
 
       - name: ./demo.sh status
         run: ./demo.sh status
+
+      - name: ./demo.sh versions (running containers)
+        run: |
+          ./demo.sh versions 2>&1 | tee versions.txt
+          # The running containers must be the selected images.
+          ! grep -q 'not the image above' versions.txt
 
       - name: Collect logs (on failure)
         if: failure()
@@ -112,7 +160,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: demo-logs-${{ matrix.arch }}
+          name: demo-logs-${{ env.IMAGES }}-${{ matrix.arch }}
           path: demo-logs/
           retention-days: 7
 
