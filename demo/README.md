@@ -19,13 +19,16 @@ curl -fsS http://127.0.0.1:8090/actuator/health
 docker compose -f demo/compose.yaml down -v       # removes containers, networks and volumes
 ```
 
-Until `ghcr.io/s-idd/dcgaimodel:main` is published, build the model image locally and point the
-stack at it:
+All three default images are public on GHCR. To try a local build of one of them instead, set its
+variable, for example:
 
 ```bash
 docker build -t dcgaimodel:local ../dcgaimodel    # path to your dcgaimodel checkout
 export DCGAIMODEL_IMAGE=dcgaimodel:local
 ```
+
+The dcgaimodel image has no curl; its healthcheck is the binary's own `dcgaimodel healthcheck`
+(GET http://127.0.0.1:8080/health/ready). A local image needs that subcommand too.
 
 ## A compatibility check through the DCG API
 

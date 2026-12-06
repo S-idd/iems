@@ -151,7 +151,9 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health/ready >/dev/null || exit 1"]
+      # The image has no curl. `dcgaimodel healthcheck` GETs http://127.0.0.1:8080/health/ready
+      # (same command as the image's own HEALTHCHECK; set here so the timing matches the others).
+      test: ["CMD", "/usr/local/bin/dcgaimodel", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 12
