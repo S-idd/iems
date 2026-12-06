@@ -1,0 +1,170 @@
+# IEMS + DCG contract-service + dcgaimodel (advisory shadow inference) on one machine.
+#
+#   demo/init-env.sh                                  # once: creates demo/.env with random secrets
+#   docker compose -f demo/compose.yaml up -d --wait  # "core": the three services below
+#   docker compose -f demo/compose.yaml down -v       # stop and delete the demo volumes
+#
+# "core" is the default set: these services have no `profiles:` key, so a plain `up` starts them
+# (a `profiles: ["core"]` key would make a plain `up` start nothing). Optional extras, such as a
+# future Postgres, go under their own profile, e.g. `--profile postgres`.
+#
+# Ports (host side, loopback only): IEMS 127.0.0.1:8080, DCG 127.0.0.1:8090.
+# dcgaimodel has no host port: it is reachable only from dcg on the internal "shadow" network.
+#
+# Images are multi-arch (linux/amd64 + linux/arm64). Override any of them for local builds:
+#   IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE
+#
+# DCG is authoritative (it decides PASS/FAIL). dcgaimodel is advisory only: DCG calls it after a
+# check with a 500 ms timeout and fails open, so dcg deliberately does NOT depend on dcgaimodel.
+# IEMS does not call DCG over HTTP (the DCG starter runs in-process), so iems does not depend on dcg.
+name: iems-demo
+
+x-hardening: &hardening
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # One-shot, runs before iems and dcg on every `up`, then exits 0:
+  # - iems_data: a new named volume at /app/data is owned by root (the IEMS image has no
+  #   /app/data), but IEMS runs as the non-root user "iems" (uid 999). Give it to that user.
+  # - dcg_contracts: DCG's contracts root. Docker fills a new volume from the DCG image
+  #   (its policy-packs.json and sample contracts); this adds IEMS's contracts/ without
+  #   overwriting files already there (cp -n) and gives the tree to DCG's user "dcg" (uid 999).
+  #   DCG can then register new versions through its API (POST /contracts/{id}/versions)
+  #   without writing into this repo.
+  #   `down -v` deletes the volume, so the next `up` re-seeds it from contracts/.
+  demo-init:
+    image: ${IEMS_IMAGE:-ghcr.io/s-idd/iems:main}
+    user: "0:0"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        chown iems:iems /app/data
+        cp -R -n /seed/contracts/. /dcg-contracts/
+        chown -R 999:999 /dcg-contracts
+    restart: "no"
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+    volumes:
+      - iems_data:/app/data
+      - ../contracts:/seed/contracts:ro
+      - dcg_contracts:/dcg-contracts
+
+  iems:
+    <<: *hardening
+    image: ${IEMS_IMAGE:-ghcr.io/s-idd/iems:main}
+    depends_on:
+      demo-init:
+        condition: service_completed_successfully
+    environment:
+      SPRING_PROFILES_ACTIVE: db-demo,db-sqlite
+      # db-demo binds 127.0.0.1:8090 by default; both must be overridden inside a container.
+      SERVER_ADDRESS: 0.0.0.0
+      IEMS_PORT: "8080"
+      IEMS_JDBC_URL: jdbc:sqlite:/app/data/iems.db
+      IEMS_JWT_SECRET: ${IEMS_JWT_SECRET:?run demo/init-env.sh first}
+      IEMS_DEMO_ADMIN_PASSWORD: ${IEMS_DEMO_ADMIN_PASSWORD:?run demo/init-env.sh first}
+    volumes:
+      - iems_data:/app/data
+    ports:
+      - "127.0.0.1:${IEMS_HOST_PORT:-8080}:8080"
+    networks:
+      - app
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Same settings as DCG's docker-compose.sqlite.yml, with shadow inference from
+  # docker-compose.shadow-inference.yml. Its contracts root is the dcg_contracts volume, seeded
+  # from IEMS's contracts/ by demo-init.
+  dcg:
+    <<: *hardening
+    image: ${DCG_IMAGE:-ghcr.io/s-idd/dcg-contract-service:main}
+    depends_on:
+      demo-init:
+        condition: service_completed_successfully
+    environment:
+      SPRING_PROFILES_ACTIVE: sqlite-prod-lite
+      CONTRACTS_ROOT: /app/contracts
+      CONTRACTS_ARTIFACT_BACKEND: filesystem
+      CONTRACTS_ARTIFACT_S3_FALLBACK_ENABLED: "false"
+      CHECKS_DB_PATH: /var/lib/dcg/checks.db
+      CHECKS_DB_FAIL_FAST_STARTUP: "true"
+      APP_UI_ENABLED: "true"
+      APP_SECURITY_ENABLED: "true"
+      APP_SECURITY_USERNAME: ${DCG_APP_USERNAME:?run demo/init-env.sh first}
+      APP_SECURITY_PASSWORD: ${DCG_APP_PASSWORD:?run demo/init-env.sh first}
+      APP_SECURITY_ROLES: USER,WRITER
+      APP_SECURITY_WRITE_ROLE: WRITER
+      # Evidence ingestion stays closed (/checks/evidence is denyAll in this mode).
+      APP_SECURITY_EVIDENCE_AUTH_MODE: ${APP_SECURITY_EVIDENCE_AUTH_MODE:-DISABLED}
+      # Advisory shadow inference (fail-open, log-only).
+      SHADOW_INFERENCE_ENABLED: ${SHADOW_INFERENCE_ENABLED:-true}
+      SHADOW_INFERENCE_ENDPOINT: http://dcgaimodel:8080/v1/shadow/predict
+      # sqlite-jdbc cannot load its native library from Docker Desktop's tmpfs; use the data volume.
+      JAVA_OPTS: -Dorg.sqlite.tmpdir=/var/lib/dcg -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    volumes:
+      - dcg_contracts:/app/contracts
+      - dcg_data:/var/lib/dcg
+    ports:
+      - "127.0.0.1:${DCG_HOST_PORT:-8090}:8080"
+    networks:
+      - app
+      - shadow
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  dcgaimodel:
+    <<: *hardening
+    image: ${DCGAIMODEL_IMAGE:-ghcr.io/s-idd/dcgaimodel:main}
+    # No ports: internal network only.
+    expose:
+      - "8080"
+    networks:
+      - shadow
+    mem_limit: ${DCGAIMODEL_MEMORY_LIMIT:-512m}
+    cpus: ${DCGAIMODEL_CPUS:-1.0}
+    pids_limit: ${DCGAIMODEL_PIDS_LIMIT:-128}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    healthcheck:
+      # The image has no curl. `dcgaimodel healthcheck` GETs http://127.0.0.1:8080/health/ready
+      # (same command as the image's own HEALTHCHECK; set here so the timing matches the others).
+      test: ["CMD", "/usr/local/bin/dcgaimodel", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+networks:
+  app: {}
+  shadow:
+    internal: true
+
+volumes:
+  iems_data: {}
+  dcg_data: {}
+  dcg_contracts: {}

@@ -18,3 +18,7 @@ src/main/resources/application.properties
 **/.DS_Store
 __pycache__/
 *.py[cod]
+
+# Demo compose secrets (created by demo/init-env.sh)
+/demo/.env
+/demo/.env.*
