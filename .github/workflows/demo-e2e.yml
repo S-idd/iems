@@ -1,0 +1,104 @@
+name: Demo end-to-end
+
+# Runs the whole demo exactly as a user would (./demo.sh), on a native amd64 and a native arm64
+# runner, against the public GHCR images.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "demo/**"
+      - "demo.sh"
+      - ".github/workflows/demo-e2e.yml"
+      # `./demo.sh check` reads these too.
+      - "scripts/dcg/fixtures/**"
+      - "contracts/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    name: demo.sh on ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      NO_COLOR: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          fi
+          shellcheck --version | head -n 2
+          shellcheck demo.sh demo/init-env.sh
+
+      - name: ./demo.sh help
+        run: ./demo.sh help
+
+      - name: ./demo.sh up
+        run: ./demo.sh up
+
+      - name: ./demo.sh check
+        run: ./demo.sh check
+
+      - name: ./demo.sh check (idempotent re-run)
+        run: ./demo.sh check
+
+      - name: ./demo.sh check --model-off
+        run: ./demo.sh check --model-off
+
+      - name: ./demo.sh status
+        run: ./demo.sh status
+
+      - name: Collect logs (on failure)
+        if: failure()
+        run: |
+          mkdir -p demo-logs
+          ./demo.sh status > demo-logs/status.txt 2>&1 || true
+          for svc in dcg iems dcgaimodel demo-init; do
+            docker compose -f demo/compose.yaml logs --no-color "$svc" > "demo-logs/$svc.log" 2>&1 || true
+          done
+          # The logs should hold no secrets; check against the generated values and redact any
+          # that slip in, before anything is uploaded. Values are never echoed.
+          if [ -f demo/.env ]; then
+            found=0
+            while IFS='=' read -r key value; do
+              case $key in ''|\#*) continue ;; esac
+              [ ${#value} -ge 8 ] || continue
+              if grep -rqF -- "$value" demo-logs; then
+                echo "::warning::the value of $key appeared in the logs; redacted"
+                grep -rlF -- "$value" demo-logs | while read -r f; do
+                  VALUE="$value" perl -pi -e 's/\Q$ENV{VALUE}\E/<redacted>/g' "$f"
+                done
+                found=1
+              fi
+            done < demo/.env
+            [ "$found" -eq 1 ] || echo "no secret values found in the logs"
+          fi
+
+      - name: Upload logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-logs-${{ matrix.arch }}
+          path: demo-logs/
+          retention-days: 7
+
+      - name: ./demo.sh reset --yes
+        if: always()
+        run: ./demo.sh reset --yes

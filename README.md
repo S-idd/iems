@@ -1,5 +1,35 @@
 # Inclusive Education Management System (IEMS)
 
+## Demo in 3 commands
+
+IEMS, the DCG contract-service and the dcgaimodel advisory model, on Docker (macOS arm64 or
+Linux / Windows WSL2 amd64). Needs Docker with Compose v2, ports 8080 and 8090 free, and about
+4 GB of memory for Docker.
+
+```bash
+git clone https://github.com/S-idd/iems.git && cd iems
+./demo.sh up      # preflight, pull the public GHCR images, start, wait until healthy
+./demo.sh check   # compatible change PASS, breaking change FAIL, AI model vs DCG
+```
+
+IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
+
+| Command | What it does |
+|---|---|
+| `./demo.sh help` | Every command, one line each, and the exit codes |
+| `./demo.sh status` | Containers with health, plus the last shadow-inference line from DCG |
+| `./demo.sh logs [service]` | Follow logs (`iems`, `dcg`, `dcgaimodel`, `demo-init`; default all) |
+| `./demo.sh check --model-off` | Stop the model, re-run the compatible check, show DCG failing open, restart the model |
+| `./demo.sh creds` | Print the demo usernames and passwords (the only command that prints secrets) |
+| `./demo.sh down` | Stop the containers, keep the data |
+| `./demo.sh reset [--yes]` | Remove containers and data volumes (asks first unless `--yes`) |
+
+Images default to `ghcr.io/s-idd/iems:main`, `ghcr.io/s-idd/dcg-contract-service:main` and
+`ghcr.io/s-idd/dcgaimodel:main`. Use another image (for example a local build) with
+`IEMS_IMAGE`, `DCG_IMAGE` or `DCGAIMODEL_IMAGE`, e.g. `DCGAIMODEL_IMAGE=dcgaimodel:local ./demo.sh up`.
+Move the host ports with `IEMS_HOST_PORT` / `DCG_HOST_PORT`. Details: [demo/README.md](demo/README.md).
+
+
 A comprehensive school/college ERP system designed to support inclusive education with scholarships, accessibility reports, multi-tenant access, and real-time analytics.
 
 ## Architecture
