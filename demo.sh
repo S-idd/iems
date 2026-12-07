@@ -940,27 +940,39 @@ act_cli() {
   ok "all $(printf '%s' "$ids" | wc -w | tr -d ' ') contracts lint clean and are compatible"
 
   step "Breaking fixture: scripts/dcg/fixtures/breaking.json"
-  # The CLI does not print the run id and the image has no sqlite3: record into tmpfs, take the
-  # UUIDs found in that file, and explain the one that is a run. Nothing touches the host.
+  # Record into a throw-away SQLite file in the container's tmpfs (nothing touches the host), take
+  # the run id from the CLI's "Run id: <uuid>" line, and explain that run.
   # shellcheck disable=SC2016  # expands inside the container
   cli_docker -v "$FIXTURES:/work/fixtures:ro" --tmpfs /work/db:rw,mode=1777 --entrypoint sh -- -c '
     J="java -jar /app/contract-cli.jar"
     printf "$ contract check-compat --base iems.enrollment/v1.json --candidate fixtures/breaking.json --record-db <tmpfs>\n"
     rc=0
     $J check-compat --base /work/contracts/iems.enrollment/v1.json --candidate /work/fixtures/breaking.json \
-      --contract-id iems.enrollment --record-db /work/db/checks.db 2>/work/db/err.log || rc=$?
+      --contract-id iems.enrollment --record-db /work/db/checks.db >/work/db/out.log 2>/work/db/err.log || rc=$?
+    cat /work/db/out.log
     if [ "$rc" -ne 1 ]; then echo "expected exit 1 (FAIL), got $rc"; cat /work/db/err.log; exit 10; fi
     echo "(exit 1: the CLI blocks this change)"
-    for id in $(grep -aoE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" /work/db/checks.db | sort -u); do
-      out=$($J explain --db /work/db/checks.db --run "$id" 2>/dev/null || true)
-      [ -n "$out" ] || continue
-      printf "\n$ contract explain --run %s\n%s\n" "$id" "$out"
-      case $out in *"Breaking Change Detected"*) exit 0 ;; esac
-      exit 11
-    done
-    echo "no recorded run found"
-    exit 12
-  ' || { err "the breaking fixture was not rejected and explained as expected"; return 1; }
+    id=$(sed -n "s/^Run id: \([0-9a-f-]\{36\}\)\$/\1/p" /work/db/out.log | tail -n 1)
+    if [ -z "$id" ]; then
+      echo "no \"Run id: <uuid>\" line in the check-compat output: this CLI image is older than DCG PR #65."
+      echo "Update DCG_CLI_IMAGE (scripts/dev/update-images.sh) or pass a newer one."
+      exit 12
+    fi
+    # explain exits 1 for a run with breaking changes (expected here), 1 for an unknown run, 2 on error.
+    erc=0
+    out=$($J explain --db /work/db/checks.db --run "$id" 2>/work/db/explain-err.log) || erc=$?
+    printf "\n$ contract explain --run %s\n%s\n" "$id" "$out"
+    case "$erc:$out" in 1:*"Breaking Change Detected"*) exit 0 ;; esac
+    printf "explain --run %s did not report the breaking change (exit %s)\n" "$id" "$erc"
+    cat /work/db/explain-err.log
+    exit 11
+  ' || {
+    case $? in
+      12) err "the CLI image printed no \"Run id:\" line: $(image_for cli) is older than DCG PR #65" ;;
+      *) err "the breaking fixture was not rejected and explained as expected" ;;
+    esac
+    return 1
+  }
 }
 
 # Act 4: compatible check through the DCG service, plus the AI shadow table for that run.
