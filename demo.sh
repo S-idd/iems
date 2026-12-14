@@ -398,6 +398,10 @@ shadow_summary() {
     "$(field candidate_version "$line")" "$(field authoritative_status "$line")" "$(field agreement "$line")"
   if [ "$event" = shadow_inference_call_failed ]; then
     printf ' failure_stage=%s' "$(field failure_stage "$line")"
+    # DCG PR #69 appends error_code=<code> when dcgaimodel answered with its error envelope.
+    local code
+    code=$(field error_code "$line")
+    [ -z "$code" ] || printf ' error_code=%s' "$code"
   else
     printf ' seeds=%s' "$(seed_labels "$line" | awk '{ printf "%s%s:%s", (NR>1?",":""), $1, $2 }')"
   fi

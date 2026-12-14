@@ -23,7 +23,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
-| `./demo.sh status` | Containers with health, plus the last shadow-inference line from DCG |
+| `./demo.sh status` | Containers with health, plus the last shadow-inference line from DCG (`failure_stage`, and `error_code` when the model returned an error) |
 | `./demo.sh logs [service]` | Follow logs (`iems`, `dcg`, `dcgaimodel`, `demo-init`; default all) |
 | `./demo.sh check --model-off` | Stop the model, re-run the compatible check, show DCG failing open, restart the model |
 | `./demo.sh creds` | Print the demo usernames and passwords (the only command that prints secrets) |
@@ -56,7 +56,32 @@ Tip: run `./demo.sh pull` (or `up`) once before presenting; the first download c
 5. **Strict mode**: DCG refuses to store a breaking version (HTTP 422, EXPECTED FAIL), so it can never become "latest".
 6. **Fail-open**: with the model stopped, DCG still decides PASS; the AI is advisory and never blocks.
 
+It ends with this table (times from a MacBook with the images already pulled):
+
+```text
+== Summary ==
+  #  ACT                                      EXPECTED       RESULT         TIME
+  1  Stack health                             PASS           PASS           1s
+  2  IEMS API smoke tests (Newman)            PASS           PASS           2s
+  3  Contracts with the DCG CLI               EXPECTED FAIL  EXPECTED FAIL  3s
+  4  DCG service check + AI shadow table      PASS           PASS           2s
+  5  Strict mode rejects a breaking version   EXPECTED FAIL  EXPECTED FAIL  0s
+  6  Fail-open: model off                     PASS           PASS           12s
+  total 20s
+OK  every act gave its expected result
+```
+
 Not in the Docker demo: the timeout / invalid-output / disagreement test adapters, the webhook, the Maven/Gradle gate, migrations, evidence replay and backup; those stay in the older native guides ([docs/iems-command-demo-dcg](docs/iems-command-demo-dcg/README.md)).
+
+### Troubleshooting the demo
+
+| Problem | What to do |
+|---|---|
+| `Docker daemon not reachable` (exit 3) | Start Docker Desktop and wait until it says running, then retry. |
+| `port 8080 (for iems) is already in use` (or 8090 for dcg; exit 3) | Stop whatever uses it, or move the demo: `IEMS_HOST_PORT=18080 DCG_HOST_PORT=18090 ./demo.sh up`. |
+| First `up` is slow | The first image pull can take ~8 minutes on a fresh WSL2 machine. Run `./demo.sh pull` before presenting; later starts take seconds. |
+| Windows / WSL2 | Clone into the Linux home (`~/iems`), not under `/mnt/c` (much slower, and scripts can lose their executable bit). In Docker Desktop turn on Settings > Resources > WSL integration for your distro, and give it at least 4 GB of memory (`memory=` in `%UserProfile%\.wslconfig`). |
+| What is running? | `./demo.sh versions` (images and source commits), `./demo.sh status` (health and the last model call), `./demo.sh logs [service]`. Start over with `./demo.sh reset --yes && ./demo.sh up`. |
 
 
 A comprehensive school/college ERP system designed to support inclusive education with scholarships, accessibility reports, multi-tenant access, and real-time analytics.
