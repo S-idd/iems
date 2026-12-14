@@ -9,7 +9,8 @@ name: Publish image
 #
 # IEMS depends on the DCG Spring Boot starter, which is not on a remote Maven repository. Each
 # arch job checks out S-idd/data-contract-governance at the commit pinned in .dcg-ref, installs
-# the starter into ~/.m2, and passes it to the Dockerfile as the dcg-m2 named build context.
+# the starter into ~/.m2 with the runner's Maven (no wrapper download), stages the pinned jars and
+# poms, and passes them to the Dockerfile as the dcg-m2 named build context.
 # Same design as DCG's .github/workflows/publish-images.yml.
 
 on:
@@ -87,11 +88,32 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-maven-
 
+      # Uses the runner's preinstalled Maven (ubuntu-24.04 and ubuntu-24.04-arm both have it), not
+      # DCG's ./mvnw: the wrapper downloaded apache-maven-3.6.3-bin.zip from Maven Central on every
+      # run, which failed with HTTP 429. The fixed outputTimestamp makes the DCG jars byte-identical
+      # on every run, and only the pinned version's jars and poms are staged (maven-metadata-local.xml
+      # and _remote.repositories carry timestamps). So the dcg-m2 build context does not change
+      # between runs, and the Dockerfile's dependency layer stays a cache hit.
       - name: Install pinned DCG starter
         id: dcg-install
         run: |
-          cd dcg && ./mvnw -B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am
-          echo "m2=$HOME/.m2/repository/com/ideas" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
+          mvn -v
+          cd dcg
+          version=$(sed -n 's:^  <version>\(.*\)</version>$:\1:p' pom.xml | head -1)
+          mvn -B -ntp -DskipTests \
+            -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
+            -Dmaven.wagon.http.retryHandler.count=5 \
+            -Daether.connector.http.retryHandler.count=5 \
+            install -pl contract-validation-spring-boot-starter -am
+          stage="$RUNNER_TEMP/dcg-m2"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cd "$HOME/.m2/repository/com/ideas"
+          find . -path "*/${version}/*" -type f \( -name '*.jar' -o -name '*.pom' \) \
+            -exec cp --parents {} "$stage" \;
+          (cd "$stage" && find . -type f | sort | xargs sha256sum)
+          echo "m2=$stage" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -168,11 +190,32 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-maven-
 
+      # Uses the runner's preinstalled Maven (ubuntu-24.04 and ubuntu-24.04-arm both have it), not
+      # DCG's ./mvnw: the wrapper downloaded apache-maven-3.6.3-bin.zip from Maven Central on every
+      # run, which failed with HTTP 429. The fixed outputTimestamp makes the DCG jars byte-identical
+      # on every run, and only the pinned version's jars and poms are staged (maven-metadata-local.xml
+      # and _remote.repositories carry timestamps). So the dcg-m2 build context does not change
+      # between runs, and the Dockerfile's dependency layer stays a cache hit.
       - name: Install pinned DCG starter
         id: dcg-install
         run: |
-          cd dcg && ./mvnw -B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am
-          echo "m2=$HOME/.m2/repository/com/ideas" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
+          mvn -v
+          cd dcg
+          version=$(sed -n 's:^  <version>\(.*\)</version>$:\1:p' pom.xml | head -1)
+          mvn -B -ntp -DskipTests \
+            -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
+            -Dmaven.wagon.http.retryHandler.count=5 \
+            -Daether.connector.http.retryHandler.count=5 \
+            install -pl contract-validation-spring-boot-starter -am
+          stage="$RUNNER_TEMP/dcg-m2"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cd "$HOME/.m2/repository/com/ideas"
+          find . -path "*/${version}/*" -type f \( -name '*.jar' -o -name '*.pom' \) \
+            -exec cp --parents {} "$stage" \;
+          (cd "$stage" && find . -type f | sort | xargs sha256sum)
+          echo "m2=$stage" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4

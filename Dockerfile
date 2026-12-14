@@ -15,17 +15,50 @@ FROM scratch AS dcg-m2
 # =============================
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 
-COPY --from=dcg-m2 / /root/.m2/repository/com/ideas/
+# Maven repository inside the image layers (no cache mount), so buildx caches it, including
+# in the GitHub Actions cache (cache-to: type=gha,mode=max).
+ENV MAVEN_REPO=/opt/maven-repo
+
+COPY --from=dcg-m2 / ${MAVEN_REPO}/com/ideas/
 
 WORKDIR /app
 
-# Copy pom.xml and download dependencies first (caching)
+# Step 1: resolve every dependency and plugin from pom.xml alone (same pattern as DCG's
+# Dockerfiles). This runs the same `package` as step 2 against two throwaway classes (one main,
+# one test), so the compiler loads its annotation processors (Lombok, MapStruct) and the
+# Spring Boot repackage goal runs for real. dependency:go-offline is not enough: it ignores
+# dependencyManagement for transitive versions and does not resolve annotationProcessorPaths.
+# Transient Maven Central failures (HTTP 429) are retried 3 times with 15 s / 45 s back-off.
+# This layer is reused until pom.xml or the DCG artifacts change, so step 2 downloads nothing.
 COPY pom.xml .
-RUN mvn dependency:go-offline -B
+RUN set -eux; \
+    mkdir -p src/main/java/dcgresolve src/test/java/dcgresolve; \
+    printf 'package dcgresolve;\npublic class Resolve { public static void main(String[] a) {} }\n' \
+      > src/main/java/dcgresolve/Resolve.java; \
+    printf 'package dcgresolve;\nclass ResolveTest {}\n' > src/test/java/dcgresolve/ResolveTest.java; \
+    for attempt in 1 2 3; do \
+      mvn \
+        --batch-mode \
+        -Dmaven.repo.local="$MAVEN_REPO" \
+        -Dmaven.wagon.http.retryHandler.count=5 \
+        -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+        -Daether.connector.http.retryHandler.count=5 \
+        -DskipTests \
+        package \
+        && break; \
+      if [ "$attempt" -eq 3 ]; then \
+        echo "Maven dependency resolution failed after ${attempt} attempts"; \
+        exit 1; \
+      fi; \
+      if [ "$attempt" -eq 1 ]; then wait_seconds=15; else wait_seconds=45; fi; \
+      echo "Retrying Maven dependency resolution (attempt $((attempt + 1)) of 3) in ${wait_seconds}s after transient failure..."; \
+      sleep "$wait_seconds"; \
+    done; \
+    rm -rf src target
 
-# Copy source code and build
+# Step 2: copy the sources and package offline.
 COPY src ./src
-RUN mvn clean package -DskipTests
+RUN mvn --batch-mode --offline -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package
 
 # =============================
 # Runtime stage
