@@ -74,8 +74,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
 
+      # The runner's preinstalled Maven, not DCG's ./mvnw: the wrapper downloads
+      # apache-maven-3.6.3-bin.zip from Maven Central on every run (HTTP 429).
       - name: Install pinned DCG starter
-        run: cd dcg && ./mvnw -B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am
+        run: |
+          mvn -v
+          cd dcg && mvn -B -ntp -DskipTests \
+            -Dmaven.wagon.http.retryHandler.count=5 \
+            -Daether.connector.http.retryHandler.count=5 \
+            install -pl contract-validation-spring-boot-starter -am
 
       - name: Validate Maven project
         run: mvn validate
