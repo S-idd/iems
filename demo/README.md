@@ -55,7 +55,9 @@ docker compose -f demo/compose.yaml logs dcg | grep event=shadow_inference
 
 `event=shadow_inference_prediction` with three `seed_predictions` means the model answered.
 With the model stopped, the check still passes and DCG logs `event=shadow_inference_call_failed`
-(`failure_stage=TIMEOUT` or `CONNECTION_REFUSED`): the model is advisory and fails open.
+(`failure_stage=TIMEOUT` or `CONNECTION_REFUSED`): the model is advisory and fails open. When the model
+answers with an error instead (`failure_stage=HTTP_ERROR`), the line also carries `error_code=...`,
+which `./demo.sh status` shows next to `failure_stage`.
 
 ## Notes
 
