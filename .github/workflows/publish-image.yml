@@ -22,6 +22,7 @@ on:
       - "src/main/**"
       - ".dcg-ref"
       - "scripts/ci/smoke-image.sh"
+      - "scripts/ci/write-maven-settings.sh"
       - ".github/workflows/publish-image.yml"
   push:
     branches:
@@ -37,9 +38,13 @@ concurrency:
   group: publish-image-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Maven resolves `central` through Google's Maven Central mirror (repo.maven.apache.org answers
+# busy shared runners with HTTP 429). Set MAVEN_MIRROR_URL to "" to use Maven Central directly.
+# Same approach as DCG (scripts/ci/write-maven-settings.sh). The retries below stay as they are.
 env:
   IMAGE: ghcr.io/s-idd/iems
   JAVA_VERSION: "21"
+  MAVEN_MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2/
 
 jobs:
   build-pr:
@@ -79,6 +84,9 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
+
+      - name: Use the Maven Central mirror
+        run: bash scripts/ci/write-maven-settings.sh "$MAVEN_MIRROR_URL" "$HOME/.m2/settings.xml"
 
       # The key includes the runner's Maven version: each Maven version binds its own default plugin
       # versions (Maven 3.10.2 needs maven-install-plugin 3.2.0), and a cache saved under an older
@@ -174,6 +182,8 @@ jobs:
           build-contexts: |
             dcg-m2=${{ steps.dcg-install.outputs.m2 }}
           platforms: ${{ matrix.platform }}
+          build-args: |
+            MAVEN_MIRROR_URL=${{ env.MAVEN_MIRROR_URL }}
           load: true
           push: false
           tags: iems-smoke:${{ matrix.arch }}
@@ -222,6 +232,9 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
+
+      - name: Use the Maven Central mirror
+        run: bash scripts/ci/write-maven-settings.sh "$MAVEN_MIRROR_URL" "$HOME/.m2/settings.xml"
 
       # The key includes the runner's Maven version: each Maven version binds its own default plugin
       # versions (Maven 3.10.2 needs maven-install-plugin 3.2.0), and a cache saved under an older
@@ -330,6 +343,8 @@ jobs:
           build-contexts: |
             dcg-m2=${{ steps.dcg-install.outputs.m2 }}
           platforms: ${{ matrix.platform }}
+          build-args: |
+            MAVEN_MIRROR_URL=${{ env.MAVEN_MIRROR_URL }}
           load: true
           push: false
           tags: iems-smoke:${{ matrix.arch }}
@@ -348,6 +363,8 @@ jobs:
           build-contexts: |
             dcg-m2=${{ steps.dcg-install.outputs.m2 }}
           platforms: ${{ matrix.platform }}
+          build-args: |
+            MAVEN_MIRROR_URL=${{ env.MAVEN_MIRROR_URL }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=iems-${{ matrix.arch }}
