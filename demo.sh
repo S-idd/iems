@@ -70,6 +70,7 @@ Usage: ./demo.sh <command> [options]
 
   help               Show this screen (default).
   pull               Download every image the demo uses, without starting anything.
+  preflight          Check Docker, Compose, memory and the host ports; start nothing.
   up                 Preflight checks, create demo/.env, pull images, start and wait until healthy.
   versions           Each image in use, where it came from (env / .env / images.env / default)
                      and its source commit (org.opencontainers.image.revision).
@@ -98,15 +99,38 @@ EOF
 # ---------------------------------------------------------------------------------------------
 # Compose and demo/.env helpers
 
-dc() {
+dc() { dc_timeout 0 "$@"; }
+
+# dc_timeout SECS ARGS...: docker compose for this demo, killed after SECS seconds (0 = no limit).
+dc_timeout() {
+  local secs=$1; shift
   if [ -f "$ENV_FILE" ]; then
-    docker compose -f "$COMPOSE_FILE" "$@"
+    with_timeout "$secs" docker compose -f "$COMPOSE_FILE" "$@"
   else
     # compose.yaml requires these variables to parse at all. Without demo/.env nothing of ours can
     # be running with real values, so placeholders are enough for ps / logs / down.
-    IEMS_JWT_SECRET=unset IEMS_DEMO_ADMIN_PASSWORD=unset DCG_APP_USERNAME=unset \
-      DCG_APP_PASSWORD=unset docker compose -f "$COMPOSE_FILE" "$@"
+    with_timeout "$secs" env IEMS_JWT_SECRET=unset IEMS_DEMO_ADMIN_PASSWORD=unset \
+      DCG_APP_USERNAME=unset DCG_APP_PASSWORD=unset docker compose -f "$COMPOSE_FILE" "$@"
   fi
+}
+
+# with_timeout SECS CMD ARGS...: run an external command, stopped after SECS seconds with exit 124
+# (0 = no limit). Uses timeout(1) or gtimeout (GNU coreutils; stock macOS has neither), else a
+# background watchdog.
+with_timeout() {
+  local secs=$1; shift
+  if [ "$secs" -eq 0 ]; then "$@"; return; fi
+  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"; return; fi
+  if command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$@"; return; fi
+  local pid wd rc=0
+  "$@" &
+  pid=$!
+  ( sleep "$secs"; kill -TERM "$pid" ) </dev/null >/dev/null 2>&1 &
+  wd=$!
+  wait "$pid" || rc=$?
+  kill "$wd" 2>/dev/null || true
+  [ "$rc" -ne 143 ] || rc=124
+  return "$rc"
 }
 
 # Value of KEY in demo/.env, without sourcing the file or exporting anything.
@@ -184,10 +208,6 @@ export_images() {
 }
 
 # "running" services of this project, one per line.
-running_services() {
-  dc ps --status running --format '{{.Service}}' 2>/dev/null || true
-}
-
 # Health of one service ("healthy", "starting", "unhealthy", or "" if not running).
 service_health() {
   dc ps --status running --format '{{.Service}} {{.Health}}' 2>/dev/null |
@@ -206,35 +226,46 @@ elapsed() { printf '%ss' "$(( SECONDS - $1 ))"; }
 # ---------------------------------------------------------------------------------------------
 # Preflight
 
+# Seconds any Docker lookup in the port check may take before preflight gives up on it.
+DOCKER_LOOKUP_TIMEOUT=${DEMO_DOCKER_LOOKUP_TIMEOUT:-10}
+
+# What listens on PORT (empty = the port is free). ss / lsof answer at once, and when they report
+# no listener that is the answer: nothing else is tried. Only on a host with neither tool is the
+# port probed with a connect, under a 3 s limit. That probe used to run after every empty ss/lsof
+# answer, and on Docker Desktop + WSL2 a connect to a closed loopback port can get no reply at all,
+# so it hung for the kernel's whole SYN retry (tcp_syn_retries=6, about 130 s) for each port.
 port_holder() {
-  local port=$1 out=''
-  if [ "$(uname -s)" = Darwin ]; then
-    out=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+  local port=$1
+  # shellcheck disable=SC2016  # in the probe, $1 expands in the inner bash
+  if [ "$(uname -s)" = Darwin ] && command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true
   elif command -v ss >/dev/null 2>&1; then
-    out=$(ss -Hltnp "sport = :$port" 2>/dev/null || true)
+    ss -Hltnp "sport = :$port" 2>/dev/null || true
   elif command -v lsof >/dev/null 2>&1; then
-    out=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true
+  elif with_timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "$port" 2>/dev/null; then
+    printf 'something accepts connections on 127.0.0.1:%s (no ss or lsof here to name the owner)' "$port"
   fi
-  if [ -z "$out" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    out="something accepts connections on 127.0.0.1:$port (owner not visible; try: sudo lsof -nP -iTCP:$port -sTCP:LISTEN)"
-  fi
-  printf '%s' "$out"
 }
 
 check_port() {
-  local port=$1 service=$2 holder containers
-  if running_services | grep -qx "$service"; then
-    ok "port $port is used by this demo's $service (already running)"
-    return 0
-  fi
+  local port=$1 service=$2 holder own rc=0 containers
   holder=$(port_holder "$port")
   if [ -z "$holder" ]; then
     ok "port $port is free"
     return 0
   fi
+  # Something listens. It may be this demo's own container publishing this port (a second `up`);
+  # ask Docker, briefly.
+  own=$(dc_timeout "$DOCKER_LOOKUP_TIMEOUT" ps --status running --format '{{.Service}} {{.Ports}}' 2>/dev/null) || rc=$?
+  if printf '%s\n' "$own" | awk -v s="$service" -v p=":$port->" '$1 == s && index($0, p) { f = 1 } END { exit !f }'; then
+    ok "port $port is used by this demo's $service (already running)"
+    return 0
+  fi
   err "port $port (for $service) is already in use:"
   printf '%s\n' "$holder" | sed 's/^/      /' >&2
-  containers=$(docker ps --filter "publish=$port" --format '{{.Names}}' 2>/dev/null || true)
+  [ "$rc" -ne 124 ] || warn "docker compose ps gave no answer within ${DOCKER_LOOKUP_TIMEOUT}s, so this may be the demo itself (./demo.sh status)"
+  containers=$(with_timeout "$DOCKER_LOOKUP_TIMEOUT" docker ps --filter "publish=$port" --format '{{.Names}}' 2>/dev/null || true)
   [ -z "$containers" ] || err "held by container(s): $(printf '%s' "$containers" | tr '\n' ' ')(docker stop <name>)"
   return 1
 }
@@ -259,6 +290,7 @@ preflight_docker() {
 
 preflight() {
   section "Preflight"
+  local t0=$SECONDS
   preflight_docker
 
   local arch
@@ -288,6 +320,14 @@ preflight() {
     die "$E_PREFLIGHT" "free the port(s) above, or move the demo: IEMS_HOST_PORT=18080 DCG_HOST_PORT=18090 ./demo.sh up"
 
   command -v curl >/dev/null 2>&1 || warn "curl not found: 'up' works, but 'check' needs curl."
+  ok "preflight done in $(elapsed "$t0")"
+}
+
+cmd_preflight() {
+  [ $# -eq 0 ] || die "$E_USAGE" "preflight takes no arguments"
+  preflight
+  say ""
+  say "  Nothing was started. Next: ./demo.sh up"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -356,23 +396,32 @@ cmd_pull() {
 
 cmd_up() {
   [ $# -eq 0 ] || die "$E_USAGE" "up takes no arguments"
-  local t_all=$SECONDS
+  local t_all=$SECONDS t0 d_pre d_env d_pull d_start
+  t0=$SECONDS
   preflight
+  d_pre=$(elapsed "$t0")
 
   section "Environment"
+  t0=$SECONDS
   "$DEMO_DIR/init-env.sh"
+  d_env=$(elapsed "$t0")
+  ok "environment ready in $d_env"
 
+  t0=$SECONDS
   pull_images
+  d_pull=$(elapsed "$t0")
 
   section "Starting (wait up to ${UP_TIMEOUT}s for healthy)"
-  local t0=$SECONDS
+  t0=$SECONDS
   if ! dc up -d --wait --wait-timeout "$UP_TIMEOUT" --pull never; then
     err "services did not become healthy within ${UP_TIMEOUT}s:"
     ps_table >&2 || true
     err "see why with: ./demo.sh logs <service>   (raise the timeout with DEMO_UP_TIMEOUT=300)"
     exit "$E_UP"
   fi
-  ok "all services healthy in $(elapsed "$t0") (total $(elapsed "$t_all"))"
+  d_start=$(elapsed "$t0")
+  ok "all services healthy in $d_start"
+  say "  Timings: preflight $d_pre, environment $d_env, pull $d_pull, start $d_start (total $(elapsed "$t_all"))"
 
   section "Ready"
   say "  IEMS  $IEMS_URL        (health: $IEMS_URL/actuator/health)"
@@ -878,6 +927,23 @@ act_health() {
 }
 
 # Act 2: the IEMS Postman collection through the Newman image, on the compose network.
+# The summary line comes from Newman's JSON report (run.stats), not from the CLI table: on a
+# terminal the table is coloured and wrapped, and its numbers cannot be parsed reliably.
+# DEMO_NEWMAN_STATS=<file> also writes run.stats there as JSON (CI compares it with the summary).
+NEWMAN_STATS_MARK='@@newman-run-stats@@'
+
+# Hide JWTs (eyJ...; also a cut-off one) in text shown on screen, e.g. a refresh token in a URL.
+mask_jwts() { sed -E 's/eyJ[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]*){0,2}/<jwt masked>/g'; }
+
+# newman_stat STATS_JSON KEY: "<total> executed, <failed> failed" for run.stats.KEY.
+newman_stat() {
+  local obj total failed
+  obj=$(printf '%s' "$1" | sed -n "s/.*\"$2\":{\([^}]*\)}.*/\1/p")
+  total=$(printf '%s' "$obj" | sed -n 's/.*"total":\([0-9][0-9]*\).*/\1/p')
+  failed=$(printf '%s' "$obj" | sed -n 's/.*"failed":\([0-9][0-9]*\).*/\1/p')
+  if [ -n "$total" ] && [ -n "$failed" ]; then printf '%s executed, %s failed' "$total" "$failed"; fi
+}
+
 NEWMAN_FOLDERS='Authentication|Schools|Students|Scholarships|Accessibility Reports|Demo cleanup'
 act_newman() {
   local net
@@ -894,9 +960,11 @@ act_newman() {
   if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then color=on; fi
 
   # The password reaches the container as an environment variable (only its name is on the docker
-  # command line) and becomes a Postman environment file in the container's own /tmp.
+  # command line) and becomes a Postman environment file in the container's own /tmp. The JSON
+  # report goes to a tmpfs in the container; only its run.stats comes back, on one marked line.
   # shellcheck disable=SC2016  # $ADMIN_PW and friends expand inside the container
-  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS docker run --rm -e ADMIN_PW -e FOLDERS --network "$net" \
+  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS MARK=$NEWMAN_STATS_MARK docker run --rm \
+    -e ADMIN_PW -e FOLDERS -e MARK --network "$net" --tmpfs /newman-report:rw,mode=1777 \
     -v "$POSTMAN_DIR:/etc/newman:ro" --entrypoint sh "$(image_for newman)" -c '
       set -e
       umask 077
@@ -907,17 +975,27 @@ act_newman() {
       IFS="|"
       for f in $FOLDERS; do set -- "$@" --folder "$f"; done
       unset IFS
-      exec newman run iems-api-collection.json --environment /tmp/env.json \
-        --env-var baseUrl=http://iems:8080 "$@" --reporter-cli-no-console --color "$color"
+      rc=0
+      newman run iems-api-collection.json --environment /tmp/env.json \
+        --env-var baseUrl=http://iems:8080 "$@" --color "$color" \
+        --reporters cli,json --reporter-cli-no-console \
+        --reporter-json-export /newman-report/run.json || rc=$?
+      if [ -s /newman-report/run.json ]; then
+        node -e "console.log(process.env.MARK + JSON.stringify(require(\"/newman-report/run.json\").run.stats))"
+      fi
+      exit "$rc"
     ' sh "$color" 2>&1) || rc=$?
-  printf '%s\n' "$out"
+  printf '%s\n' "$out" | grep -vF "$NEWMAN_STATS_MARK" | mask_jwts || true
 
-  local req asrt
-  req=$(printf '%s\n' "$out" | sed -n 's/.*requests[^0-9]*\([0-9][0-9]*\)[^0-9]*\([0-9][0-9]*\).*/\1 executed, \2 failed/p' | head -n 1)
-  asrt=$(printf '%s\n' "$out" | sed -n 's/.*assertions[^0-9]*\([0-9][0-9]*\)[^0-9]*\([0-9][0-9]*\).*/\1 executed, \2 failed/p' | head -n 1)
+  local stats req asrt
+  stats=$(printf '%s\n' "$out" | sed -n "s/^$NEWMAN_STATS_MARK//p" | tail -n 1)
+  req=$(newman_stat "$stats" requests)
+  asrt=$(newman_stat "$stats" assertions)
+  if [ -n "${DEMO_NEWMAN_STATS:-}" ] && [ -n "$stats" ]; then printf '%s\n' "$stats" > "$DEMO_NEWMAN_STATS"; fi
   say ""
   say "  Requests: ${req:-?}; assertions: ${asrt:-?}. Notifications folder skipped: needs seeded data."
   if [ "$rc" -ne 0 ]; then err "newman exited with $rc"; return 1; fi
+  if [ -z "$req" ] || [ -z "$asrt" ]; then err "Newman's JSON report had no run.stats"; return 1; fi
 }
 
 # Act 3: the DCG CLI image, offline. Lint + compatibility for every contract (PASS), then the
@@ -1182,6 +1260,7 @@ main() {
   export_images
   case $cmd in
     help|-h|--help) usage ;;
+    preflight) cmd_preflight "$@" ;;
     pull) cmd_pull "$@" ;;
     up) cmd_up "$@" ;;
     run) cmd_run "$@" ;;
