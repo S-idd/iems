@@ -30,8 +30,15 @@ WORKDIR /app
 # dependencyManagement for transitive versions and does not resolve annotationProcessorPaths.
 # Transient Maven Central failures (HTTP 429) are retried 3 times with 15 s / 45 s back-off.
 # This layer is reused until pom.xml or the DCG artifacts change, so step 2 downloads nothing.
+# MAVEN_MIRROR_URL: where `central` resolves from. Default: Google's Maven Central mirror, which
+# does not rate-limit shared CI runners the way repo.maven.apache.org does (HTTP 429). Build with
+# --build-arg MAVEN_MIRROR_URL= to resolve from Maven Central directly. Same as DCG's Dockerfiles.
+ARG MAVEN_MIRROR_URL=https://maven-central.storage-download.googleapis.com/maven2/
+COPY scripts/ci/write-maven-settings.sh /usr/local/bin/write-maven-settings.sh
+ENV MAVEN_SETTINGS=/opt/maven-settings.xml
 COPY pom.xml .
 RUN set -eux; \
+    sh /usr/local/bin/write-maven-settings.sh "$MAVEN_MIRROR_URL" "$MAVEN_SETTINGS"; \
     mkdir -p src/main/java/dcgresolve src/test/java/dcgresolve; \
     printf 'package dcgresolve;\npublic class Resolve { public static void main(String[] a) {} }\n' \
       > src/main/java/dcgresolve/Resolve.java; \
@@ -39,6 +46,7 @@ RUN set -eux; \
     for attempt in 1 2 3; do \
       mvn \
         --batch-mode \
+        --settings "$MAVEN_SETTINGS" \
         -Dmaven.repo.local="$MAVEN_REPO" \
         -Dmaven.wagon.http.retryHandler.count=5 \
         -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
@@ -58,7 +66,7 @@ RUN set -eux; \
 
 # Step 2: copy the sources and package offline.
 COPY src ./src
-RUN mvn --batch-mode --offline -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package
+RUN mvn --batch-mode --offline --settings "$MAVEN_SETTINGS" -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package
 
 # =============================
 # Runtime stage
