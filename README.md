@@ -18,6 +18,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | Command | What it does |
 |---|---|
 | `./demo.sh help` | Every command, one line each, and the exit codes |
+| `./demo.sh preflight` | Check Docker, Compose, memory and ports 8080/8090 without starting anything (should take a second or two; `up` prints how long preflight, environment, pull and start each took) |
 | `./demo.sh pull` | Download every image (including the DCG CLI and Newman images) without starting anything |
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |

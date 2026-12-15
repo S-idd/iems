@@ -91,6 +91,22 @@ jobs:
       - name: ./demo.sh help
         run: ./demo.sh help
 
+      - name: ./demo.sh preflight is fast with free ports (< 5 s)
+        run: |
+          # Docker Desktop on WSL2 can leave a connect to a closed loopback port unanswered, so
+          # any connect-style port probe hangs for the kernel's SYN retries (~130 s per port).
+          # Reproduce that here by dropping SYNs to the demo ports on lo, then time preflight.
+          sudo iptables -I INPUT -i lo -p tcp -m multiport --dports 8080,8090 --syn -j DROP
+          trap 'sudo iptables -D INPUT -i lo -p tcp -m multiport --dports 8080,8090 --syn -j DROP' EXIT
+          # The first docker call on a fresh runner takes ~3 s (cold CLI/daemon); that is not
+          # what this measures, so warm it first. The port checks themselves take ~50 ms.
+          docker info >/dev/null
+          start=$(date +%s%N)
+          ./demo.sh preflight
+          ms=$(( ($(date +%s%N) - start) / 1000000 ))
+          echo "preflight took ${ms} ms"
+          if [ "$ms" -ge 5000 ]; then echo "::error::preflight took ${ms} ms with free ports (limit 5000)"; exit 1; fi
+
       - name: ./demo.sh pull
         run: ./demo.sh pull
 
@@ -98,7 +114,9 @@ jobs:
         run: ./demo.sh versions
 
       - name: ./demo.sh up
-        run: ./demo.sh up
+        run: |
+          ./demo.sh up 2>&1 | tee up.txt
+          grep -E '^  Timings: preflight [0-9]+s, environment [0-9]+s, pull [0-9]+s, start [0-9]+s \(total [0-9]+s\)$' up.txt
 
       - name: ./demo.sh check
         run: ./demo.sh check
@@ -116,7 +134,20 @@ jobs:
         run: ./demo.sh cli lint -p /work/contracts/iems.enrollment
 
       - name: ./demo.sh run --no-pause
-        run: ./demo.sh run --no-pause
+        env:
+          DEMO_NEWMAN_STATS: ${{ runner.temp }}/newman-stats.json
+        run: |
+          ./demo.sh run --no-pause 2>&1 | tee run.txt
+          # Act 2's summary must be Newman's own run.stats (JSON reporter), not a parse of the table.
+          s=$DEMO_NEWMAN_STATS
+          jq -c '{requests, assertions}' "$s"
+          [ "$(jq '.requests.total' "$s")" -gt 0 ] && [ "$(jq '.assertions.total' "$s")" -gt 0 ]
+          want="  Requests: $(jq '.requests.total' "$s") executed, $(jq '.requests.failed' "$s") failed; assertions: $(jq '.assertions.total' "$s") executed, $(jq '.assertions.failed' "$s") failed."
+          echo "expected: $want"
+          grep -F -- "$want" run.txt
+          # No JWT (e.g. the demo student's refresh token in a URL) may reach the screen.
+          if grep -nE 'eyJ[A-Za-z0-9_-]{8,}' run.txt; then echo "::error::a JWT was printed"; exit 1; fi
+          grep -q '<jwt masked>' run.txt && echo "JWTs were masked" || echo "no JWT appeared in the output"
 
       - name: ./demo.sh run --no-pause (re-run on the same data)
         run: ./demo.sh run --no-pause
