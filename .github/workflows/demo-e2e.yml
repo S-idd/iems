@@ -98,6 +98,9 @@ jobs:
           # Reproduce that here by dropping SYNs to the demo ports on lo, then time preflight.
           sudo iptables -I INPUT -i lo -p tcp -m multiport --dports 8080,8090 --syn -j DROP
           trap 'sudo iptables -D INPUT -i lo -p tcp -m multiport --dports 8080,8090 --syn -j DROP' EXIT
+          # The first docker call on a fresh runner takes ~3 s (cold CLI/daemon); that is not
+          # what this measures, so warm it first. The port checks themselves take ~50 ms.
+          docker info >/dev/null
           start=$(date +%s%N)
           ./demo.sh preflight
           ms=$(( ($(date +%s%N) - start) / 1000000 ))
