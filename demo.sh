@@ -44,6 +44,7 @@ E_PULL=4       # an image could not be pulled
 E_UP=5         # services did not become healthy in time
 E_CHECK=6      # the live DCG demo did not behave as expected
 E_NOTUP=7      # the stack is not running (or not healthy)
+E_STALE=8      # the iems-demo stack or volumes were made with other credentials than demo/.env
 
 # ---------------------------------------------------------------------------------------------
 # Output
@@ -92,7 +93,8 @@ URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
 Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
 with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
-Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running
+Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running,
+            8 stale stack (made with another demo/.env: ./demo.sh reset --yes)
 EOF
 }
 
@@ -137,6 +139,112 @@ with_timeout() {
 env_value() {
   [ -f "$ENV_FILE" ] || return 0
   sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
+}
+
+# ---------------------------------------------------------------------------------------------
+# Stale-stack detection
+#
+# All clones share the compose project iems-demo, so `up` from a second clone (or after demo/.env
+# was regenerated) reuses the volumes of the first. IEMS keeps the admin password it stored on its
+# first start, so logins with the new demo/.env fail. To catch that, demo.sh exports
+# DEMO_CREDS_SHA, a fingerprint of demo/.env's credentials (SHA-256, first 16 hex characters; the
+# secrets are random, so it reveals nothing). compose puts it on the iems and dcg containers as a
+# label, and demo-init writes it into a new iems_data volume (.demo-creds-sha).
+
+CREDS_LABEL=io.github.s-idd.iems-demo.creds-sha
+WORKDIR_LABEL=com.docker.compose.project.working_dir
+CREDS_KEYS='IEMS_JWT_SECRET IEMS_DEMO_ADMIN_PASSWORD DCG_APP_USERNAME DCG_APP_PASSWORD'
+
+sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256
+  else openssl dgst -sha256 -r
+  fi | cut -c1-16
+}
+
+# Fingerprint of demo/.env's credentials ("" without demo/.env). The values go through a pipe
+# from printf (a builtin), never through a command line.
+creds_sha() {
+  [ -f "$ENV_FILE" ] || return 0
+  local k
+  {
+    printf 'iems-demo-creds-v1\n'
+    for k in $CREDS_KEYS; do printf '%s=%s\n' "$k" "$(env_value "$k")"; done
+  } | sha256_stdin
+}
+
+export_creds_sha() {
+  DEMO_CREDS_SHA=$(creds_sha)
+  export DEMO_CREDS_SHA
+}
+
+# The fingerprint stored in the iems_data volume: a value, "none" (IEMS data but no fingerprint:
+# the volume predates this check), or "" (no volume, or a new empty one). Needs the IEMS image
+# locally; prints "" without it.
+volume_creds_sha() {
+  local vol="${COMPOSE_PROJECT}_iems_data" img=$IEMS_IMAGE
+  with_timeout "$DOCKER_LOOKUP_TIMEOUT" docker volume inspect "$vol" >/dev/null 2>&1 || return 0
+  with_timeout "$DOCKER_LOOKUP_TIMEOUT" docker image inspect "$img" >/dev/null 2>&1 || return 0
+  with_timeout 30 docker run --rm --network none --entrypoint sh -v "$vol:/d:ro" "$img" -c \
+    'if [ -s /d/.demo-creds-sha ]; then head -n 1 /d/.demo-creds-sha; elif [ -e /d/iems.db ]; then echo none; fi' \
+    2>/dev/null || true
+}
+
+same_dir() { # same_dir A B: true if both name the same existing directory
+  [ "$1" = "$2" ] && return 0
+  [ -d "$1" ] && [ -d "$2" ] || return 1
+  [ "$(cd "$1" && pwd -P)" = "$(cd "$2" && pwd -P)" ]
+}
+
+# check_stack_identity die|warn: compare the project's containers and iems_data volume with this
+# clone's demo/.env and directory. Prints no secret, only directories and what to do.
+# die: exit E_STALE on a credentials mismatch. warn: only warn (status).
+check_stack_identity() {
+  local mode=$1 want rows dirs d svc sha stale='' vol
+  want=$(creds_sha)
+  rows=$(with_timeout "$DOCKER_LOOKUP_TIMEOUT" docker ps -a \
+    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --format "{{.Label \"com.docker.compose.service\"}}|{{.Label \"$CREDS_LABEL\"}}|{{.Label \"$WORKDIR_LABEL\"}}" \
+    2>/dev/null || true)
+
+  dirs=$(printf '%s\n' "$rows" | cut -d'|' -f3 | sed '/^$/d' | sort -u)
+  if [ -n "$dirs" ]; then
+    while IFS= read -r d; do
+      same_dir "$d" "$DEMO_DIR" ||
+        warn "the $COMPOSE_PROJECT containers were started from $d, not from this clone ($DEMO_DIR)"
+    done <<EOF_DIRS
+$dirs
+EOF_DIRS
+  fi
+
+  while IFS='|' read -r svc sha d; do
+    case $svc in iems|dcg) ;; *) continue ;; esac
+    case $sha in ''|unknown) continue ;; esac
+    if [ "$sha" != "$want" ]; then stale="the $svc container"; break; fi
+  done <<EOF_ROWS
+$rows
+EOF_ROWS
+
+  if [ -z "$stale" ]; then
+    vol=$(volume_creds_sha)
+    case $vol in
+      ''|unknown) ;;
+      none)
+        warn "the ${COMPOSE_PROJECT}_iems_data volume predates the credentials check, so demo.sh cannot tell whether it matches demo/.env. If IEMS logins fail (act 2), run: ./demo.sh reset --yes && ./demo.sh up" ;;
+      *) [ "$vol" = "$want" ] || stale="the ${COMPOSE_PROJECT}_iems_data volume" ;;
+    esac
+  fi
+
+  [ -n "$stale" ] || return 0
+  local why="$stale was created with other credentials than this clone's demo/.env"
+  [ -f "$ENV_FILE" ] || why="$stale was created with credentials, but this clone has no demo/.env"
+  if [ "$mode" = die ]; then
+    err "stale demo stack: $why (another clone's stack, or demo/.env was regenerated)."
+    err "IEMS keeps the admin password from its first start, so logins with this demo/.env would fail."
+    err "Fix: ./demo.sh reset --yes   (deletes the $COMPOSE_PROJECT containers and volumes), then ./demo.sh up"
+    exit "$E_STALE"
+  fi
+  warn "stale demo stack: $why. Fix: ./demo.sh reset --yes && ./demo.sh up"
 }
 
 # Value of KEY in demo/images.env (the pinned digests), the same way.
@@ -404,12 +512,16 @@ cmd_up() {
   section "Environment"
   t0=$SECONDS
   "$DEMO_DIR/init-env.sh"
+  export_creds_sha
   d_env=$(elapsed "$t0")
   ok "environment ready in $d_env"
 
   t0=$SECONDS
   pull_images
   d_pull=$(elapsed "$t0")
+
+  # After the pull: reading the volume's fingerprint needs the IEMS image.
+  check_stack_identity die
 
   section "Starting (wait up to ${UP_TIMEOUT}s for healthy)"
   t0=$SECONDS
@@ -463,6 +575,7 @@ cmd_status() {
   [ $# -eq 0 ] || die "$E_USAGE" "status takes no arguments"
   section "Services (project iems-demo)"
   ps_table
+  check_stack_identity warn
 
   section "Last shadow-inference line from dcg"
   local line
@@ -844,6 +957,7 @@ cmd_check() {
     shift
   done
   require_running
+  check_stack_identity die
   load_dcg_creds
   info "contract: $CONTRACT_ID"
 
@@ -1097,6 +1211,7 @@ cmd_run() {
 
   local t_all=$SECONDS
   if stack_healthy; then
+    check_stack_identity die
     ok "the stack is already running and healthy"
   else
     info "the stack is not running (or not healthy): starting it with ./demo.sh up"
@@ -1258,6 +1373,7 @@ main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
   export_images
+  export_creds_sha
   case $cmd in
     help|-h|--help) usage ;;
     preflight) cmd_preflight "$@" ;;

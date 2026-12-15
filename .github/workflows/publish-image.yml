@@ -80,12 +80,29 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
 
-      - name: Cache Maven packages
-        uses: actions/cache@v6
+      # The key includes the runner's Maven version: each Maven version binds its own default plugin
+      # versions (Maven 3.10.2 needs maven-install-plugin 3.2.0), and a cache saved under an older
+      # Maven lacked them, so a hit on the old key downloaded them from Central on every run
+      # (HTTP 429 on main after PR 14). A new Maven version now misses, restores the closest older
+      # cache, and the save step below stores the result with the new plugins.
+      - name: Maven version
+        id: mvn
+        run: |
+          set -euo pipefail
+          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
+          v=$(mvn -v | sed -n 's/^Apache Maven \([^ ]*\).*/\1/p')
+          [ -n "$v" ] || { echo "::error::cannot read the Maven version"; exit 1; }
+          echo "Maven $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Maven packages
+        id: m2-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ steps.mvn.outputs.version }}-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
           restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-maven-${{ steps.mvn.outputs.version }}-
             ${{ runner.os }}-${{ runner.arch }}-maven-
 
       # Uses the runner's preinstalled Maven (ubuntu-24.04 and ubuntu-24.04-arm both have it), not
@@ -98,15 +115,30 @@ jobs:
         id: dcg-install
         run: |
           set -euo pipefail
-          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
-          mvn -v
           cd dcg
           version=$(sed -n 's:^  <version>\(.*\)</version>$:\1:p' pom.xml | head -1)
-          mvn -B -ntp -DskipTests \
-            -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
-            -Dmaven.wagon.http.retryHandler.count=5 \
-            -Daether.connector.http.retryHandler.count=5 \
-            install -pl contract-validation-spring-boot-starter -am
+          # Retries, as in the Dockerfile. Maven 3.9.x+ (resolver 1.9.16+/2.x) reads
+          # aether.transport.http.retryHandler.*; the older aether.connector.http.* and
+          # maven.wagon.* keys are kept for older Maven versions. The prefixes filter would fetch
+          # .meta/prefixes.txt from Central first: one request fewer to be rate limited.
+          # A whole-build retry (15 s / 45 s back-off) covers a 429 that outlasts those retries.
+          for attempt in 1 2 3; do
+            mvn -B -ntp -DskipTests \
+              -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
+              -Daether.transport.http.retryHandler.count=6 \
+              -Daether.transport.http.retryHandler.interval=10000 \
+              -Daether.transport.http.retryHandler.intervalMax=60000 \
+              -Daether.connector.http.retryHandler.count=5 \
+              -Dmaven.wagon.http.retryHandler.count=5 \
+              -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+              -Daether.remoteRepositoryFilter.prefixes=false \
+              install -pl contract-validation-spring-boot-starter -am \
+              && break
+            if [ "$attempt" -eq 3 ]; then echo "::error::Maven failed after $attempt attempts"; exit 1; fi
+            if [ "$attempt" -eq 1 ]; then wait_seconds=15; else wait_seconds=45; fi
+            echo "::warning::Maven attempt $attempt failed; retrying in ${wait_seconds}s"
+            sleep "$wait_seconds"
+          done
           stage="$RUNNER_TEMP/dcg-m2"
           rm -rf "$stage" && mkdir -p "$stage"
           cd "$HOME/.m2/repository/com/ideas"
@@ -114,6 +146,15 @@ jobs:
             -exec cp --parents {} "$stage" \;
           (cd "$stage" && find . -type f | sort | xargs sha256sum)
           echo "m2=$stage" >> "$GITHUB_OUTPUT"
+
+      # Saved right after the install (not at the end of the job), so the plugins and dependencies
+      # this Maven needed are kept even if a later step fails.
+      - name: Save Maven packages
+        if: steps.m2-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2-cache.outputs.cache-primary-key }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -182,12 +223,29 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
 
-      - name: Cache Maven packages
-        uses: actions/cache@v6
+      # The key includes the runner's Maven version: each Maven version binds its own default plugin
+      # versions (Maven 3.10.2 needs maven-install-plugin 3.2.0), and a cache saved under an older
+      # Maven lacked them, so a hit on the old key downloaded them from Central on every run
+      # (HTTP 429 on main after PR 14). A new Maven version now misses, restores the closest older
+      # cache, and the save step below stores the result with the new plugins.
+      - name: Maven version
+        id: mvn
+        run: |
+          set -euo pipefail
+          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
+          v=$(mvn -v | sed -n 's/^Apache Maven \([^ ]*\).*/\1/p')
+          [ -n "$v" ] || { echo "::error::cannot read the Maven version"; exit 1; }
+          echo "Maven $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Maven packages
+        id: m2-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-maven-${{ steps.mvn.outputs.version }}-${{ hashFiles('.dcg-ref', 'dcg/**/pom.xml') }}
           restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-maven-${{ steps.mvn.outputs.version }}-
             ${{ runner.os }}-${{ runner.arch }}-maven-
 
       # Uses the runner's preinstalled Maven (ubuntu-24.04 and ubuntu-24.04-arm both have it), not
@@ -200,15 +258,30 @@ jobs:
         id: dcg-install
         run: |
           set -euo pipefail
-          command -v mvn || { echo "::error::no preinstalled mvn on ${ImageOS:-?} (${RUNNER_ARCH})"; exit 1; }
-          mvn -v
           cd dcg
           version=$(sed -n 's:^  <version>\(.*\)</version>$:\1:p' pom.xml | head -1)
-          mvn -B -ntp -DskipTests \
-            -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
-            -Dmaven.wagon.http.retryHandler.count=5 \
-            -Daether.connector.http.retryHandler.count=5 \
-            install -pl contract-validation-spring-boot-starter -am
+          # Retries, as in the Dockerfile. Maven 3.9.x+ (resolver 1.9.16+/2.x) reads
+          # aether.transport.http.retryHandler.*; the older aether.connector.http.* and
+          # maven.wagon.* keys are kept for older Maven versions. The prefixes filter would fetch
+          # .meta/prefixes.txt from Central first: one request fewer to be rate limited.
+          # A whole-build retry (15 s / 45 s back-off) covers a 429 that outlasts those retries.
+          for attempt in 1 2 3; do
+            mvn -B -ntp -DskipTests \
+              -Dproject.build.outputTimestamp="$(git log -1 --format=%cI)" \
+              -Daether.transport.http.retryHandler.count=6 \
+              -Daether.transport.http.retryHandler.interval=10000 \
+              -Daether.transport.http.retryHandler.intervalMax=60000 \
+              -Daether.connector.http.retryHandler.count=5 \
+              -Dmaven.wagon.http.retryHandler.count=5 \
+              -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
+              -Daether.remoteRepositoryFilter.prefixes=false \
+              install -pl contract-validation-spring-boot-starter -am \
+              && break
+            if [ "$attempt" -eq 3 ]; then echo "::error::Maven failed after $attempt attempts"; exit 1; fi
+            if [ "$attempt" -eq 1 ]; then wait_seconds=15; else wait_seconds=45; fi
+            echo "::warning::Maven attempt $attempt failed; retrying in ${wait_seconds}s"
+            sleep "$wait_seconds"
+          done
           stage="$RUNNER_TEMP/dcg-m2"
           rm -rf "$stage" && mkdir -p "$stage"
           cd "$HOME/.m2/repository/com/ideas"
@@ -216,6 +289,15 @@ jobs:
             -exec cp --parents {} "$stage" \;
           (cd "$stage" && find . -type f | sort | xargs sha256sum)
           echo "m2=$stage" >> "$GITHUB_OUTPUT"
+
+      # Saved right after the install (not at the end of the job), so the plugins and dependencies
+      # this Maven needed are kept even if a later step fails.
+      - name: Save Maven packages
+        if: steps.m2-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2-cache.outputs.cache-primary-key }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4

@@ -155,6 +155,48 @@ jobs:
       - name: ./demo.sh status
         run: ./demo.sh status
 
+      # Two clones share the compose project iems-demo. A stack (or its volumes) made with another
+      # demo/.env must stop up / check / run with exit 8 and the fix; another directory only warns.
+      - name: Stale-stack detection
+        run: |
+          set -euo pipefail
+          other="$RUNNER_TEMP/other-clone"
+          mkdir -p "$other"
+          tar --exclude=./.git --exclude=./demo/.env -cf - . | tar -xf - -C "$other"
+          expect_rc() { # expect_rc RC LOGFILE DIR CMD...: run ./demo.sh CMD in DIR, require exit RC
+            local want=$1 log=$2 dir=$3 rc=0; shift 3
+            (cd "$dir" && ./demo.sh "$@") >"$log" 2>&1 || rc=$?
+            cat "$log"
+            [ "$rc" -eq "$want" ] || { echo "::error::./demo.sh $* in $dir exited $rc, expected $want"; exit 1; }
+          }
+          # 1. Another clone with the same demo/.env: a WARN about the directory, nothing else.
+          cp -p demo/.env "$other/demo/.env"
+          expect_rc 0 s1.txt "$other" status
+          grep -q 'not from this clone' s1.txt
+          ! grep -q 'stale demo stack' s1.txt
+          # 2. Another clone with its own new demo/.env (the WSL2 case): up and check stop.
+          rm "$other/demo/.env"
+          expect_rc 8 s2.txt "$other" up
+          grep -q 'not from this clone' s2.txt
+          grep -q 'reset --yes' s2.txt
+          expect_rc 8 s3.txt "$other" check
+          # 3. This clone after demo/.env was regenerated: check stops; restored, it passes again.
+          cp -p demo/.env "$RUNNER_TEMP/env.keep"
+          rm demo/.env && demo/init-env.sh
+          expect_rc 8 s4.txt . check
+          expect_rc 8 s5.txt . run --no-pause
+          cp -p "$RUNNER_TEMP/env.keep" demo/.env
+          expect_rc 0 s6.txt . check
+          # No secret value from any of the demo/.env files may appear in this output.
+          for f in demo/.env "$other/demo/.env"; do
+            while IFS='=' read -r key value; do
+              case $key in *SECRET|*PASSWORD) ;; *) continue ;; esac
+              [ ${#value} -ge 8 ] || continue
+              if grep -qF -- "$value" s?.txt; then echo "::error::the value of $key was printed"; exit 1; fi
+            done < "$f"
+          done
+          rm -f "$RUNNER_TEMP/env.keep" s?.txt
+
       - name: ./demo.sh versions (running containers)
         run: |
           ./demo.sh versions 2>&1 | tee versions.txt
