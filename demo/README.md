@@ -66,3 +66,11 @@ which `./demo.sh status` shows next to `failure_stage`.
 - Contract versions registered through the API live in the `dcg_contracts` volume, not in this
   repo. `down -v` resets them.
 - No flow in `scripts/dcg/` needs Postgres, so the stack has no Postgres service.
+- One stack per machine: every clone uses the compose project `iems-demo`, so a second clone (or
+  a regenerated `demo/.env`) would reuse the first one's volumes, where IEMS keeps the admin
+  password from its first start. `demo.sh` labels the `iems` and `dcg` containers, and writes into
+  a new `iems_data` volume, a fingerprint of `demo/.env`'s credentials (truncated SHA-256, not a
+  secret). `up`, `run` and `check` stop with exit code 8 when it differs from this clone's
+  `demo/.env`; the fix is `./demo.sh reset --yes && ./demo.sh up`. They (and `status`) also warn
+  when the containers were started from another directory. A volume made before this check has no
+  fingerprint: `demo.sh` warns that it cannot verify it.

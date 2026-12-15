@@ -40,14 +40,25 @@ services:
   #   DCG can then register new versions through its API (POST /contracts/{id}/versions)
   #   without writing into this repo.
   #   `down -v` deletes the volume, so the next `up` re-seeds it from contracts/.
+  # - iems_data/.demo-creds-sha: IEMS stores the admin password from demo/.env in iems.db on its
+  #   first start and never changes it. So a NEW volume also gets the fingerprint of demo/.env's
+  #   credentials (DEMO_CREDS_SHA, a truncated SHA-256 that demo.sh computes; never a secret).
+  #   demo.sh compares it with the current demo/.env and stops when they differ (another clone's
+  #   stack, or a regenerated demo/.env). An existing volume keeps the fingerprint it was created
+  #   with; a volume from before this file existed gets none (demo.sh then warns).
   demo-init:
     image: ${IEMS_IMAGE:-ghcr.io/s-idd/iems:main}
     user: "0:0"
+    environment:
+      DEMO_CREDS_SHA: ${DEMO_CREDS_SHA:-unknown}
     entrypoint:
       - sh
       - -c
       - |
         set -eu
+        if [ ! -e /app/data/iems.db ] && [ ! -e /app/data/.demo-creds-sha ]; then
+          printf '%s\n' "$$DEMO_CREDS_SHA" > /app/data/.demo-creds-sha
+        fi
         chown iems:iems /app/data
         cp -R -n /seed/contracts/. /dcg-contracts/
         chown -R 999:999 /dcg-contracts
@@ -68,6 +79,9 @@ services:
   iems:
     <<: *hardening
     image: ${IEMS_IMAGE:-ghcr.io/s-idd/iems:main}
+    labels:
+      # Fingerprint of demo/.env's credentials (see demo-init); demo.sh compares it.
+      io.github.s-idd.iems-demo.creds-sha: ${DEMO_CREDS_SHA:-unknown}
     depends_on:
       demo-init:
         condition: service_completed_successfully
@@ -98,6 +112,9 @@ services:
   dcg:
     <<: *hardening
     image: ${DCG_IMAGE:-ghcr.io/s-idd/dcg-contract-service:main}
+    labels:
+      # Fingerprint of demo/.env's credentials (see demo-init); demo.sh compares it.
+      io.github.s-idd.iems-demo.creds-sha: ${DEMO_CREDS_SHA:-unknown}
     depends_on:
       demo-init:
         condition: service_completed_successfully
@@ -120,13 +137,15 @@ services:
       SHADOW_INFERENCE_ENABLED: ${SHADOW_INFERENCE_ENABLED:-true}
       SHADOW_INFERENCE_ENDPOINT: http://dcgaimodel:8080/v1/shadow/predict
       # sqlite-jdbc cannot load its native library from Docker Desktop's tmpfs; use the data volume.
-      JAVA_OPTS: -Dorg.sqlite.tmpdir=/var/lib/dcg -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75
+      # demo/dcg-jvm.security: no negative DNS cache, so DCG reaches dcgaimodel as soon as it is back.
+      JAVA_OPTS: -Dorg.sqlite.tmpdir=/var/lib/dcg -Djava.security.properties=/etc/dcg/jvm.security -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     volumes:
       - dcg_contracts:/app/contracts
       - dcg_data:/var/lib/dcg
+      - ./dcg-jvm.security:/etc/dcg/jvm.security:ro
     ports:
       - "127.0.0.1:${DCG_HOST_PORT:-8090}:8080"
     networks:

@@ -1,0 +1,11 @@
+# Java security properties for the dcg container (appended to the JDK's java.security through
+# -Djava.security.properties in demo/compose.yaml).
+#
+# DCG calls the AI model at http://dcgaimodel:8080. While dcgaimodel is stopped (`./demo.sh check
+# --model-off`, act 6 of `./demo.sh run`) that name does not resolve, and the JDK caches the failed
+# lookup for 10 s (networkaddress.cache.negative.ttl=10 in the JDK's java.security, which the
+# sun.net.inetaddr.negative.ttl system property cannot override). A check in those 10 s after the
+# model is back failed open with failure_stage=CONNECTION_REFUSED although the model was healthy.
+networkaddress.cache.negative.ttl=0
+# Successful lookups: a few seconds instead of 30, in case a restarted container gets a new address.
+networkaddress.cache.ttl=5
