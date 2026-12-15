@@ -137,13 +137,15 @@ services:
       SHADOW_INFERENCE_ENABLED: ${SHADOW_INFERENCE_ENABLED:-true}
       SHADOW_INFERENCE_ENDPOINT: http://dcgaimodel:8080/v1/shadow/predict
       # sqlite-jdbc cannot load its native library from Docker Desktop's tmpfs; use the data volume.
-      JAVA_OPTS: -Dorg.sqlite.tmpdir=/var/lib/dcg -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75
+      # demo/dcg-jvm.security: no negative DNS cache, so DCG reaches dcgaimodel as soon as it is back.
+      JAVA_OPTS: -Dorg.sqlite.tmpdir=/var/lib/dcg -Djava.security.properties=/etc/dcg/jvm.security -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=75
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     volumes:
       - dcg_contracts:/app/contracts
       - dcg_data:/var/lib/dcg
+      - ./dcg-jvm.security:/etc/dcg/jvm.security:ro
     ports:
       - "127.0.0.1:${DCG_HOST_PORT:-8090}:8080"
     networks:
