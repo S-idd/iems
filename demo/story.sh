@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by demo.sh: ./demo.sh prepare and ./demo.sh story [1|2|3] [--no-pause].
+# Sourced by demo.sh: ./demo.sh prepare [--build-local] and ./demo.sh story [1|2|3] [--no-pause].
 # Uses demo.sh's helpers (say, info, ok, err, die, section, env_value, image_for, pull_images, ...).
 #
 # The story runs in its own compose project (iems-story) with its own volumes, so it never touches
@@ -36,11 +36,22 @@ MAVEN_IMAGE=${MAVEN_IMAGE:-maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b13
 SQLITE_IMAGE=${SQLITE_IMAGE:-keinos/sqlite3@sha256:0138718854c2b65d4134b2f835e9feede6245f72064efbc86a0dc702f7850329}
 STORY_MAVEN_MIRROR_URL=${MAVEN_MIRROR_URL-https://maven-central.storage-download.googleapis.com/maven2/}
 
-# The IEMS image of the story. Until the runtime guard on contract v2 is in a published, pinned
-# IEMS image, prepare builds it from this checkout (iems-story:local). DEMO_STORY_IEMS_IMAGE=<image>
-# uses another one, e.g. the pinned image once it has the guard.
+# The IEMS image of the story. By default the pinned IEMS image (image_for iems: shell IEMS_IMAGE,
+# demo/.env, demo/images.env, then the compose default), which has the runtime guard on contract v2.
+# Opt-in local build of this checkout (iems-story:local): DEMO_STORY_IEMS_IMAGE=local, or
+# ./demo.sh prepare --build-local (then run the story with DEMO_STORY_IEMS_IMAGE=local).
+# DEMO_STORY_IEMS_IMAGE=<image> uses any other image.
 STORY_LOCAL_IMAGE=iems-story:local
-STORY_IEMS_IMAGE=${DEMO_STORY_IEMS_IMAGE:-$STORY_LOCAL_IMAGE}
+STORY_IEMS_IMAGE=''
+
+# story_select_image [local]: set STORY_IEMS_IMAGE (called by prepare and story).
+story_select_image() {
+  case ${1:-${DEMO_STORY_IEMS_IMAGE:-}} in
+    '') STORY_IEMS_IMAGE=$(image_for iems) ;;
+    local|"$STORY_LOCAL_IMAGE") STORY_IEMS_IMAGE=$STORY_LOCAL_IMAGE ;;
+    *) STORY_IEMS_IMAGE=$DEMO_STORY_IEMS_IMAGE ;;
+  esac
+}
 
 story_image_note() {
   if [ "$STORY_IEMS_IMAGE" = "$STORY_LOCAL_IMAGE" ]; then
@@ -49,8 +60,13 @@ story_image_note() {
       "$STORY_LOCAL_IMAGE" 2>/dev/null || true)
     printf '%s (LOCAL BUILD of this checkout, commit %s; not the pinned IEMS image from demo/images.env)' \
       "$STORY_LOCAL_IMAGE" "${rev:-?}"
-  else
+  elif [ -n "${DEMO_STORY_IEMS_IMAGE:-}" ]; then
     printf '%s (from DEMO_STORY_IEMS_IMAGE)' "$STORY_IEMS_IMAGE"
+  else
+    local rev
+    rev=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+      "$STORY_IEMS_IMAGE" 2>/dev/null || true)
+    printf '%s (%s, commit %s)' "$STORY_IEMS_IMAGE" "$(image_source iems)" "$(printf '%s' "${rev:-?}" | cut -c1-12)"
   fi
 }
 
@@ -58,7 +74,7 @@ story_image_note() {
 sdc() {
   local files=(-f "$COMPOSE_FILE")
   while [ $# -gt 1 ] && [ "$1" = -f ]; do files+=(-f "$2"); shift 2; done
-  IEMS_IMAGE=$STORY_IEMS_IMAGE docker compose -p "$STORY_PROJECT" "${files[@]}" "$@"
+  IEMS_IMAGE=${STORY_IEMS_IMAGE:-$IEMS_IMAGE} docker compose -p "$STORY_PROJECT" "${files[@]}" "$@"
 }
 
 story_health() {
@@ -129,10 +145,10 @@ story_m2_ready() {
 # Dockerfile's dcg-m2 build context (the same artifacts the Maven gate uses).
 story_build_iems() {
   if [ "$STORY_IEMS_IMAGE" != "$STORY_LOCAL_IMAGE" ]; then
-    info "DEMO_STORY_IEMS_IMAGE=$STORY_IEMS_IMAGE: not building"
+    info "not building IEMS (opt in: ./demo.sh prepare --build-local or DEMO_STORY_IEMS_IMAGE=local)"
     docker image inspect "$STORY_IEMS_IMAGE" >/dev/null 2>&1 || docker pull -q "$STORY_IEMS_IMAGE" >/dev/null ||
       die "$E_PULL" "could not pull $STORY_IEMS_IMAGE"
-    ok "IEMS image for the story: $STORY_IEMS_IMAGE"
+    ok "IEMS image for the story: $(story_image_note)"
     return 0
   fi
   local tmp rev log rc=0
@@ -172,7 +188,14 @@ story_pull_tools() {
 }
 
 cmd_prepare() {
-  [ $# -eq 0 ] || die "$E_USAGE" "prepare takes no arguments"
+  local mode=''
+  case ${1:-} in
+    '') ;;
+    --build-local) mode=local; shift ;;
+    *) die "$E_USAGE" "usage: ./demo.sh prepare [--build-local]" ;;
+  esac
+  [ $# -eq 0 ] || die "$E_USAGE" "usage: ./demo.sh prepare [--build-local]"
+  story_select_image "$mode"
   local t_all=$SECONDS t0
   section "Docker"
   preflight_docker
@@ -182,6 +205,7 @@ cmd_prepare() {
   t0=$SECONDS
   pull_images
   section "Story tool images"
+  t0=$SECONDS
   story_pull_tools
   ok "tool images ready in $(elapsed "$t0")"
   section "Maven volume for the DCG gate (no Java needed on this machine)"
@@ -194,7 +218,11 @@ cmd_prepare() {
   ok "IEMS image ready in $(elapsed "$t0")"
   section "Prepared in $(elapsed "$t_all")"
   say "  Everything the story needs is on this machine; it runs without a network from here."
-  say "  Next: ./demo.sh story   (or ./demo.sh story 1 | 2 | 3; --no-pause to skip the Enter prompts)"
+  if [ "$STORY_IEMS_IMAGE" = "$STORY_LOCAL_IMAGE" ] && [ -z "${DEMO_STORY_IEMS_IMAGE:-}" ]; then
+    say "  Next: DEMO_STORY_IEMS_IMAGE=local ./demo.sh story   (the story uses the pinned IEMS image otherwise)"
+  else
+    say "  Next: ./demo.sh story   (or ./demo.sh story 1 | 2 | 3; --no-pause to skip the Enter prompts)"
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -569,6 +597,7 @@ cmd_story() {
   done
   if [ ! -t 0 ] || [ ! -t 1 ]; then pause=0; fi
   command -v curl >/dev/null 2>&1 || die "$E_PREFLIGHT" "curl is required for story"
+  story_select_image
   story_require_prepared
   # shellcheck disable=SC2034  # read by step() in demo.sh: chapter steps are sub-headings
   IN_RUN=1

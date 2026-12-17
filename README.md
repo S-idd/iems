@@ -21,7 +21,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh preflight` | Check Docker, Compose, memory and ports 8080/8090 without starting anything (should take a second or two; `up` prints how long preflight, environment, pull and start each took) |
 | `./demo.sh pull` | Download every image (including the DCG CLI and Newman images) without starting anything |
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
-| `./demo.sh prepare` | Fetch and build everything `story` needs; afterwards the story runs offline |
+| `./demo.sh prepare [--build-local]` | Fetch everything `story` needs (pinned images, Maven volume); afterwards the story runs offline. `--build-local` also builds IEMS from this checkout |
 | `./demo.sh story [1\|2\|3] [--no-pause]` | "DCG as an IEMS dependency" in three chapters ([Presenting the story](#presenting-the-story)) |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
@@ -81,7 +81,7 @@ runs in its own compose project (`iems-story`, own volumes), so it never touches
 `./demo.sh run`; both use ports 8080/8090, so stop one before the other (`./demo.sh down`).
 
 ```bash
-./demo.sh prepare          # once, online: images, Maven volume with DCG's plugin, story IEMS image
+./demo.sh prepare          # once, online: pinned images, Maven volume with DCG's plugin
 ./demo.sh story            # all three chapters, Enter between them (--no-pause: no prompts)
 ./demo.sh story 2          # one chapter on its own
 ```
@@ -113,16 +113,21 @@ Contract v2 adds an optional `purpose` that must be a non-empty string when pres
 v1 -> v2 as compatible in BACKWARD mode; the first design, with `purpose` required, failed
 (`Required field added: purpose`), so the design changed, not the rule.
 
-Until the guard is in a published, pinned IEMS image, `prepare` builds the story's IEMS image
-from this checkout (`iems-story:local`), and the story says so wherever it names the image. Use
-another image with `DEMO_STORY_IEMS_IMAGE=<image>`.
+The story uses the pinned IEMS image (`IEMS_IMAGE` from `demo/images.env`, or your shell or
+`demo/.env`), which has the guard; `prepare` builds nothing. To try changes in this checkout, opt
+in to a local build: `./demo.sh prepare --build-local` (or `DEMO_STORY_IEMS_IMAGE=local ./demo.sh
+prepare`), then `DEMO_STORY_IEMS_IMAGE=local ./demo.sh story`; the story then says
+`LOCAL BUILD of this checkout` wherever it names the image. `DEMO_STORY_IEMS_IMAGE=<image>` uses
+any other image.
 
-On a MacBook (arm64): `prepare` from cold took 761 s (images 18 s, Maven volume 275 s, local IEMS
-image 476 s); then the story ends with:
+On a MacBook (arm64), after `./demo.sh reset --yes` (which keeps the `iems-story-m2` volume),
+`prepare` took 113 s (images 110 s, Maven volume 2 s, no IEMS build); from a fully cold machine add
+about 275 s for the Maven volume. The local IEMS build (`--build-local`) adds about 476 s. Then the
+story ends with:
 
 ```text
 == Story summary ==
-  IEMS image: iems-story:local (LOCAL BUILD of this checkout, commit ...; not the pinned IEMS image from demo/images.env)
+  IEMS image: ghcr.io/s-idd/iems@sha256:b44db87ebe8a... (images.env, commit 8e144014dc13)
   #  CHAPTER                    EXPECTED       RESULT         TIME
   1  IEMS on its own            PASS           PASS           8s
   2  IEMS breaks without DCG    BREAKS SHOWN   BREAKS SHOWN   10s
