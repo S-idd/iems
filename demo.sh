@@ -77,6 +77,12 @@ Usage: ./demo.sh <command> [options]
                      and its source commit (org.opencontainers.image.revision).
   run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
                      Starts the stack first if needed. Pauses for Enter between acts on a terminal.
+  prepare            Fetch everything ./demo.sh story needs (images, a Maven volume with DCG's plugin
+                     built from .dcg-ref, the story's IEMS image); after this the story runs offline.
+  story [1|2|3] [--no-pause]
+                     "DCG as an IEMS dependency" in 3 chapters: 1 IEMS on its own, 2 IEMS breaks
+                     without DCG, 3 IEMS protected by DCG (Maven plugin + starter). No number = all,
+                     pausing between chapters on a terminal. Own project iems-story; stop ./demo.sh down.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
   check [--contract <id>]
@@ -86,13 +92,15 @@ Usage: ./demo.sh <command> [options]
   cli <args...>      Run the DCG CLI image; contracts/ is mounted read-only at /work/contracts,
                      e.g. ./demo.sh cli lint -p /work/contracts/iems.enrollment
   creds              Print the demo usernames and passwords (the only command that shows secrets).
-  down               Stop and remove the containers; keep the data volumes.
-  reset [--yes]      Remove containers AND volumes (asks y/N unless --yes). demo/.env is kept.
+  down               Stop and remove the containers (also the story's); keep the data volumes.
+  reset [--yes]      Remove containers AND volumes, the story's too (asks y/N unless --yes). demo/.env
+                     and the prepared Maven volume iems-story-m2 are kept.
 
 URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
 Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
 with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
+Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE; DEMO_STORY_IEMS_IMAGE=<image> skips the local IEMS build
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running,
             8 stale stack (made with another demo/.env: ./demo.sh reset --yes)
 EOF
@@ -778,7 +786,7 @@ require_running() {
 compatible_check() {
   local trigger=$1 versions
   versions=$(list_versions)
-  if printf '%s\n' "$versions" | grep -qx v2; then
+  if grep -qx v2 <<<"$versions"; then
     ok "$CONTRACT_ID v2 is already registered (versions: $(printf '%s' "$versions" | tr '\n' ' '))"
   else
     compatible_schema
@@ -1342,6 +1350,7 @@ cmd_creds() {
 cmd_down() {
   [ $# -eq 0 ] || die "$E_USAGE" "down takes no arguments"
   dc down --remove-orphans
+  sdc down --remove-orphans 2>/dev/null || true
   ok "stopped; data volumes kept (./demo.sh up to start again, ./demo.sh reset to delete data)"
 }
 
@@ -1364,8 +1373,16 @@ cmd_reset() {
     esac
   fi
   dc down -v --remove-orphans
-  ok "removed containers, networks and volumes; demo/.env kept"
+  sdc down -v --remove-orphans 2>/dev/null || true
+  rm -f "$STORY_STATE"
+  ok "removed containers, networks and volumes (projects iems-demo and $STORY_PROJECT); demo/.env and the Maven volume $STORY_M2_VOLUME kept"
 }
+
+# ---------------------------------------------------------------------------------------------
+# prepare / story: demo/story.sh
+
+# shellcheck source=demo/story.sh
+. "$DEMO_DIR/story.sh"
 
 # ---------------------------------------------------------------------------------------------
 
@@ -1380,6 +1397,8 @@ main() {
     pull) cmd_pull "$@" ;;
     up) cmd_up "$@" ;;
     run) cmd_run "$@" ;;
+    prepare) cmd_prepare "$@" ;;
+    story) cmd_story "$@" ;;
     versions) cmd_versions "$@" ;;
     cli) cmd_cli "$@" ;;
     status) cmd_status "$@" ;;

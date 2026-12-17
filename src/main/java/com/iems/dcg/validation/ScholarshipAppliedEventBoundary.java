@@ -12,7 +12,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class ScholarshipAppliedEventBoundary {
     public static final String CONTRACT_ID = "iems.scholarship.applied";
-    public static final String VERSION = "v1";
+    // v2 adds the optional "purpose": a non-empty string when present. DCG checks v1 -> v2 as
+    // BACKWARD compatible. IEMS always writes the field, so a request that loses it ("purpose"
+    // renamed by a client) produces "purpose": null and is rejected before anything is published.
+    public static final String VERSION = "v2";
 
     private final ContractPayloadValidator validator;
     private final ContractValidationProperties properties;

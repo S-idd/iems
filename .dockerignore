@@ -9,3 +9,5 @@ target/
 .env
 dcg/
 .dcg/
+demo/.env
+demo/.env.*

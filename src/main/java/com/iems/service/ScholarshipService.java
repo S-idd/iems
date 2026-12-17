@@ -113,6 +113,7 @@ public class ScholarshipService {
         event.setEventType("APPLIED");
         event.setStatus(ScholarshipStatus.PENDING);
         event.setAmount(saved.getAmountRequested());
+        event.setPurpose(saved.getPurpose());
         appliedEventBoundary.publish(event);
 
         // Send notification email

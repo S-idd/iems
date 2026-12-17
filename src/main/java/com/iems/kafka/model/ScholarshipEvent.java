@@ -12,6 +12,7 @@ public class ScholarshipEvent {
     private String eventType;
     private ScholarshipStatus status;
     private BigDecimal amount;
+    private String purpose;
     private LocalDateTime timestamp;
 
     public ScholarshipEvent() {
@@ -65,6 +66,14 @@ public class ScholarshipEvent {
 
     public void setAmount(BigDecimal amount) {
         this.amount = amount;
+    }
+
+    public String getPurpose() {
+        return purpose;
+    }
+
+    public void setPurpose(String purpose) {
+        this.purpose = purpose;
     }
 
     public LocalDateTime getTimestamp() {

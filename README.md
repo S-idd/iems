@@ -21,6 +21,8 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh preflight` | Check Docker, Compose, memory and ports 8080/8090 without starting anything (should take a second or two; `up` prints how long preflight, environment, pull and start each took) |
 | `./demo.sh pull` | Download every image (including the DCG CLI and Newman images) without starting anything |
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
+| `./demo.sh prepare` | Fetch and build everything `story` needs; afterwards the story runs offline |
+| `./demo.sh story [1\|2\|3] [--no-pause]` | "DCG as an IEMS dependency" in three chapters ([Presenting the story](#presenting-the-story)) |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
@@ -70,6 +72,63 @@ It ends with this table (times from a MacBook with the images already pulled):
   6  Fail-open: model off                     PASS           PASS           12s
   total 20s
 OK  every act gave its expected result
+```
+
+### Presenting the story
+
+`./demo.sh story` tells one story in three chapters: **DCG enters IEMS as a dependency**. It
+runs in its own compose project (`iems-story`, own volumes), so it never touches the data of
+`./demo.sh run`; both use ports 8080/8090, so stop one before the other (`./demo.sh down`).
+
+```bash
+./demo.sh prepare          # once, online: images, Maven volume with DCG's plugin, story IEMS image
+./demo.sh story            # all three chapters, Enter between them (--no-pause: no prompts)
+./demo.sh story 2          # one chapter on its own
+```
+
+After `prepare` the story needs no network: images are local, compose runs with `--pull never`
+and the Maven gate runs with `--network none`. No Java is needed on the machine: the gate runs in
+`maven:3.9-eclipse-temurin-21` with `~/.m2` in the `iems-story-m2` volume, where `prepare` built
+DCG's starter and `contract-maven-plugin` from the commit in `.dcg-ref`.
+
+1. **IEMS on its own.** Only `iems` (+ `demo-init`) starts. A demo student (created like the
+   Newman collection; the password stays in `demo/.env.story-student` and is never printed)
+   applies for a scholarship. The row is shown through the API and straight from the SQLite file
+   in the `iems_data` volume, read-only (`keinos/sqlite3`, pinned digest).
+2. **IEMS breaks without DCG.** IEMS restarts with DEBUG for two Spring MVC loggers only (it logs
+   nothing per request at INFO; `demo/story-debug.yaml`). *Loud:* `"amountRequested": "five
+   thousand"` gets a generic HTTP 400 from Java's type check. *Silent:* `purpose` renamed to
+   `reason` gets HTTP 200, and the API and SQLite both show `purpose` NULL: the data is gone
+   and nothing noticed.
+3. **IEMS protected by DCG.** *Build time:* the Maven plugin (`-Pdcg-demo`) fails
+   `mvn -o validate` on the type change (`amount (number -> string)`, the fixture
+   `scripts/dcg/fixtures/multiple-breaking/scholarship.json`, copied into the container only;
+   `contracts/` is never changed), while plain `mvn -o validate` passes. Then DCG and the AI model
+   join the running IEMS on the same volumes (the iems container is not touched). *Run time:* IEMS
+   restarts with the DCG starter's guard on (`demo/story-guard.yaml`, contract
+   `runtime-contracts/iems.scholarship.applied/v2.json` mounted read-only); the same rename now
+   gets HTTP 422 naming `$.purpose`, one WARN line, and SQLite shows no new row.
+
+Contract v2 adds an optional `purpose` that must be a non-empty string when present. DCG checks
+v1 -> v2 as compatible in BACKWARD mode; the first design, with `purpose` required, failed
+(`Required field added: purpose`), so the design changed, not the rule.
+
+Until the guard is in a published, pinned IEMS image, `prepare` builds the story's IEMS image
+from this checkout (`iems-story:local`), and the story says so wherever it names the image. Use
+another image with `DEMO_STORY_IEMS_IMAGE=<image>`.
+
+On a MacBook (arm64): `prepare` from cold took 761 s (images 18 s, Maven volume 275 s, local IEMS
+image 476 s); then the story ends with:
+
+```text
+== Story summary ==
+  IEMS image: iems-story:local (LOCAL BUILD of this checkout, commit ...; not the pinned IEMS image from demo/images.env)
+  #  CHAPTER                    EXPECTED       RESULT         TIME
+  1  IEMS on its own            PASS           PASS           8s
+  2  IEMS breaks without DCG    BREAKS SHOWN   BREAKS SHOWN   10s
+  3  IEMS protected by DCG      PROTECTED      PROTECTED      18s
+  total 36s
+OK  every chapter behaved as expected
 ```
 
 Not in the Docker demo: the timeout / invalid-output / disagreement test adapters, the webhook, the Maven/Gradle gate, migrations, evidence replay and backup; those stay in the older native guides ([docs/iems-command-demo-dcg](docs/iems-command-demo-dcg/README.md)).

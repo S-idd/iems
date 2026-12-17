@@ -111,6 +111,37 @@ public class GlobalExceptionHandler {
                 "The request conflicts with existing data", LocalDateTime.now(), request.getDescription(false)));
     }
 
+    /**
+     * The DCG runtime guard (ScholarshipAppliedEventBoundary) refused an event that does not match its
+     * contract. The exception leaves the @Transactional service method, so nothing is saved.
+     * 422 with the contract message ("$.purpose: null found, string expected") split into field and
+     * reason, and one WARN line without a stack trace.
+     */
+    @ExceptionHandler(com.ideas.contracts.starter.ContractPayloadValidationException.class)
+    public ResponseEntity<Map<String, Object>> handleContractPayloadInvalid(
+            com.ideas.contracts.starter.ContractPayloadValidationException ex, WebRequest request) {
+        String message = ex.getMessage() == null ? "" : ex.getMessage();
+        String first = message.split(";", 2)[0].trim();
+        int colon = first.indexOf(": ");
+        String field = colon > 0 ? first.substring(0, colon) : "";
+        String reason = colon > 0 ? first.substring(colon + 2) : first;
+        String path = request.getDescription(false);
+        logger.warn("DCG runtime guard rejected {}: contract {} {}: {}", path,
+                com.iems.dcg.validation.ScholarshipAppliedEventBoundary.CONTRACT_ID,
+                com.iems.dcg.validation.ScholarshipAppliedEventBoundary.VERSION, message);
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("status", HttpStatus.UNPROCESSABLE_ENTITY.value());
+        body.put("code", "CONTRACT_PAYLOAD_INVALID");
+        body.put("contract", com.iems.dcg.validation.ScholarshipAppliedEventBoundary.CONTRACT_ID + " "
+                + com.iems.dcg.validation.ScholarshipAppliedEventBoundary.VERSION);
+        body.put("field", field);
+        body.put("reason", reason);
+        body.put("message", message);
+        body.put("timestamp", LocalDateTime.now().toString());
+        body.put("path", path);
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
         logger.error("Unexpected error occurred", ex);
