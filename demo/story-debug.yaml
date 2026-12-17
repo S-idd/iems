@@ -1,0 +1,8 @@
+# ./demo.sh story, chapter 2 only: IEMS logs nothing per request at INFO, so turn on DEBUG for the
+# two Spring MVC loggers that name the request, its outcome and a rejected body. Nothing else:
+# Hibernate's bind TRACE would print password hashes and tokens. Environment-variable log levels
+# lower-case class names (DispatcherServlet), hence SPRING_APPLICATION_JSON.
+services:
+  iems:
+    environment:
+      SPRING_APPLICATION_JSON: '{"logging.level.org.springframework.web.servlet.DispatcherServlet":"DEBUG","logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver":"DEBUG"}'

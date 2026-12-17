@@ -17,6 +17,17 @@ It describes the seven actual APPLIED event fields and requires all seven.
 baseline schemas are unchanged. The dedicated event schema is intentionally
 stricter because this producer always sets those fields.
 
+**v2 (current guard target).** The APPLIED event now also carries the application's
+`purpose`, and the boundary validates against
+`runtime-contracts/iems.scholarship.applied/v2.json`: `purpose` is optional but, when
+present, a non-empty string. IEMS always writes the field, so a request that loses it
+(a client renaming `purpose` to `reason`) produces `"purpose": null` and is refused
+with HTTP 422 (`CONTRACT_PAYLOAD_INVALID`, field and reason) and one WARN line; the
+application is rolled back. v1 is kept unchanged. DCG's `check-compat` on v1 -> v2
+passes in BACKWARD mode (the mode in `metadata.yaml`); a first design with `purpose`
+*required* failed in all three modes (`Required field added: purpose`), so the design
+was changed, not the rule. `./demo.sh story` (chapter 3) shows it end to end.
+
 The integration uses the official DCG
 `com.ideas.contracts:contract-validation-spring-boot-starter:4.0.0-rc.1`, built
 locally from the DCG source. It is not part of the installed no-AI CLI package;
