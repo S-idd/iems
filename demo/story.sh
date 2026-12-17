@@ -271,11 +271,15 @@ story_student() {
   iems_as "$admin" POST /api/auth/register \
     "{\"username\":\"$user\",\"password\":\"$pw\",\"email\":\"$user@example.test\",\"role\":\"STUDENT\",\"firstName\":\"Demo\",\"lastName\":\"Student\",\"schoolId\":\"$school\"}"
   uid=$(json_raw id "$IEMS_BODY")
-  [ "$IEMS_STATUS" = 200 ] && [ -n "$uid" ] || die "$E_CHECK" "registering the student returned HTTP $IEMS_STATUS"
+  if [ "$IEMS_STATUS" != 200 ] || [ -z "$uid" ]; then
+    die "$E_CHECK" "registering the student returned HTTP $IEMS_STATUS"
+  fi
   iems_as "$admin" POST /api/students \
     "{\"userId\":\"$uid\",\"studentNumber\":\"N$run\",\"hasDisability\":true,\"disabilities\":[\"VISUAL\"],\"currentYear\":2,\"gpa\":3.5}"
   sid=$(printf '%s' "$IEMS_BODY" | sed -n 's/.*"data":{"id":\([0-9]*\).*/\1/p')
-  [ "$IEMS_STATUS" = 200 ] && [ -n "$sid" ] || die "$E_CHECK" "creating the student profile returned HTTP $IEMS_STATUS"
+  if [ "$IEMS_STATUS" != 200 ] || [ -z "$sid" ]; then
+    die "$E_CHECK" "creating the student profile returned HTTP $IEMS_STATUS"
+  fi
   ( umask 077; printf 'STUDENT_USER=%s\nSTUDENT_PASSWORD=%s\nSTUDENT_PROFILE_ID=%s\n' "$user" "$pw" "$sid" > "$STORY_STATE" )
   story_student_login || die "$E_CHECK" "the new demo student cannot log in"
   ok "created and logged in as the demo student $STUDENT_NAME (password in demo/.env.story-student, not shown)"
