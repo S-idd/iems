@@ -65,6 +65,7 @@ class ScholarshipAppliedEventBoundaryTest {
         event.setEventType("APPLIED");
         event.setStatus(ScholarshipStatus.PENDING);
         event.setAmount(new BigDecimal("1500.00"));
+        event.setPurpose("Assistive equipment");
         return event;
     }
 
@@ -83,7 +84,8 @@ class ScholarshipAppliedEventBoundaryTest {
                     ScholarshipAppliedEventBoundary.CONTRACT_ID,
                     ScholarshipAppliedEventBoundary.VERSION, kafkaPayload);
         }
-        assertEquals(7, serialized.size());
+        assertEquals(8, serialized.size());
+        assertTrue(serialized.path("purpose").isTextual());
         assertTrue(serialized.path("amount").isNumber());
         assertTrue(serialized.path("timestamp").isTextual());
         boundary.publish(event);
@@ -136,6 +138,43 @@ class ScholarshipAppliedEventBoundaryTest {
     }
 
     @Test
+    void guardChecksVersionTwo() {
+        assertEquals("v2", ScholarshipAppliedEventBoundary.VERSION);
+    }
+
+    @Test
+    void nullPurposeFromARenamedRequestFieldIsRejectedBeforePublisher() {
+        ScholarshipEvent event = realAppliedEvent();
+        event.setPurpose(null);
+        JsonNode serialized = mapper.valueToTree(event);
+        assertTrue(serialized.has("purpose") && serialized.get("purpose").isNull(),
+                "the serializer must write purpose:null, or v2 cannot see the lost field");
+        ContractPayloadValidationException error = assertThrows(ContractPayloadValidationException.class,
+                () -> boundary.publish(event));
+        assertTrue(error.getMessage().contains("$.purpose"), error.getMessage());
+        verifyNoInteractions(publisher);
+    }
+
+    @Test
+    void emptyPurposeIsRejectedBeforePublisher() {
+        ScholarshipEvent event = realAppliedEvent();
+        event.setPurpose("");
+        ContractPayloadValidationException error = assertThrows(ContractPayloadValidationException.class,
+                () -> boundary.publish(event));
+        assertTrue(error.getMessage().contains("$.purpose"), error.getMessage());
+        verifyNoInteractions(publisher);
+    }
+
+    @Test
+    void eventWithoutPurposeKeyStillPassesBecauseV2KeepsItOptional() {
+        ObjectNode serialized = mapper.valueToTree(realAppliedEvent());
+        serialized.remove("purpose");
+        AtomicInteger crossed = new AtomicInteger();
+        boundary.publishSerialized(serialized, crossed::incrementAndGet);
+        assertEquals(1, crossed.get());
+    }
+
+    @Test
     void disabledStarterPropertyPreservesPublisherFlow() {
         properties.setEnabled(false);
         ScholarshipEvent event = realAppliedEvent();
@@ -171,6 +210,7 @@ class ScholarshipAppliedEventBoundaryTest {
         request.setStudentId(7L);
         request.setScholarshipName("Access Grant");
         request.setAmountRequested(new BigDecimal("1500.00"));
+        request.setPurpose("Assistive equipment");
         ScholarshipDto created = service.createScholarship(request);
         assertEquals(101L, created.getId());
         verify(publisher).publishScholarshipEvent(any(ScholarshipEvent.class));
@@ -185,7 +225,7 @@ class ScholarshipAppliedEventBoundaryTest {
         Path file = Path.of(directory).resolve(name);
         Files.createDirectories(file.getParent());
         byte[] payloadBytes = mapper.writeValueAsBytes(payload);
-        byte[] schemaBytes = Files.readAllBytes(CONTRACTS.resolve("iems.scholarship.applied/v1.json"));
+        byte[] schemaBytes = Files.readAllBytes(CONTRACTS.resolve("iems.scholarship.applied/" + ScholarshipAppliedEventBoundary.VERSION + ".json"));
         Map<String, Object> row = Map.of(
                 "contractId", ScholarshipAppliedEventBoundary.CONTRACT_ID,
                 "version", ScholarshipAppliedEventBoundary.VERSION,
