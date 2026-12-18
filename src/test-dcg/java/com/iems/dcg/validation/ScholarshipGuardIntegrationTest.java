@@ -1,5 +1,6 @@
 package com.iems.dcg.validation;
 
+import com.iems.kafka.IemsEventJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;

@@ -1,5 +1,6 @@
 package com.iems.dcg.validation;
 
+import com.iems.kafka.IemsEventJson;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ideas.contracts.starter.ContractPayloadValidator;

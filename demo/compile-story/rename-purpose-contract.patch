@@ -1,0 +1,13 @@
+diff --git a/api-contracts/iems.scholarship.request/candidate.json b/api-contracts/iems.scholarship.request/candidate.json
+index 373aaae..b224101 100644
+--- a/api-contracts/iems.scholarship.request/candidate.json
++++ b/api-contracts/iems.scholarship.request/candidate.json
+@@ -14,7 +14,7 @@
+       "type": "number",
+       "exclusiveMinimum": 0
+     },
+-    "purpose": {
++    "reason": {
+       "type": "string"
+     },
+     "justification": {

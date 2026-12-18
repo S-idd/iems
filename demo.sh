@@ -77,15 +77,14 @@ Usage: ./demo.sh <command> [options]
                      and its source commit (org.opencontainers.image.revision).
   run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
                      Starts the stack first if needed. Pauses for Enter between acts on a terminal.
-  prepare [--build-local]
-                     Fetch everything ./demo.sh story needs (the pinned images, a Maven volume with
-                     DCG's plugin built from .dcg-ref); after this the story runs offline.
-                     --build-local also builds IEMS from this checkout (iems-story:local); use it
-                     with DEMO_STORY_IEMS_IMAGE=local ./demo.sh story.
-  story [1|2|3] [--no-pause]
-                     "DCG as an IEMS dependency" in 3 chapters: 1 IEMS on its own, 2 IEMS breaks
-                     without DCG, 3 IEMS protected by DCG (Maven plugin + starter). No number = all,
-                     pausing between chapters on a terminal. Own project iems-story; stop ./demo.sh down.
+  prepare            Fetch everything ./demo.sh story needs (the pinned images, a Maven volume with
+                     DCG's starter and plugin built from .dcg-ref and every plugin of the story's
+                     builds); after this the story runs offline.
+  story [--no-pause] The compile story, live from this checkout in a Maven container (no host Java):
+                     1 build + run WITHOUT DCG, 2 rename purpose -> reason (BUILD SUCCESS), 3 the real
+                     failure at run time, 4 build + run WITH DCG (-Pdcg), 5 the same rename fails the
+                     -Pdcg build. Pauses between steps on a terminal; ends with a summary table. The
+                     developer's edits are always reverted. Stop its app: ./demo.sh down.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
   check [--contract <id>]
@@ -103,8 +102,7 @@ URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
 Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
 with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
-Story: IEMS is the pinned IEMS_IMAGE; DEMO_STORY_IEMS_IMAGE=local (a local build) or =<image>.
-Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE
+Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE (the story builds IEMS itself; no IEMS image)
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running,
             8 stale stack (made with another demo/.env: ./demo.sh reset --yes)
 EOF
@@ -1368,7 +1366,7 @@ cmd_creds() {
 cmd_down() {
   [ $# -eq 0 ] || die "$E_USAGE" "down takes no arguments"
   dc down --remove-orphans
-  sdc down --remove-orphans 2>/dev/null || true
+  story_down
   ok "stopped; data volumes kept (./demo.sh up to start again, ./demo.sh reset to delete data)"
 }
 
@@ -1391,9 +1389,8 @@ cmd_reset() {
     esac
   fi
   dc down -v --remove-orphans
-  sdc down -v --remove-orphans 2>/dev/null || true
-  rm -f "$STORY_STATE"
-  ok "removed containers, networks and volumes (projects iems-demo and $STORY_PROJECT); demo/.env and the Maven volume $STORY_M2_VOLUME kept"
+  story_reset
+  ok "removed containers, networks and volumes (project iems-demo and the story's); demo/.env and the Maven volume $STORY_M2_VOLUME kept"
 }
 
 # ---------------------------------------------------------------------------------------------

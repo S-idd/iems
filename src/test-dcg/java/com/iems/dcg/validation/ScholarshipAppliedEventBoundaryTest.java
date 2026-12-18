@@ -1,5 +1,6 @@
 package com.iems.dcg.validation;
 
+import com.iems.kafka.IemsEventJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;

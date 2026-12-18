@@ -21,8 +21,8 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh preflight` | Check Docker, Compose, memory and ports 8080/8090 without starting anything (should take a second or two; `up` prints how long preflight, environment, pull and start each took) |
 | `./demo.sh pull` | Download every image (including the DCG CLI and Newman images) without starting anything |
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
-| `./demo.sh prepare [--build-local]` | Fetch everything `story` needs (pinned images, Maven volume); afterwards the story runs offline. `--build-local` also builds IEMS from this checkout |
-| `./demo.sh story [1\|2\|3] [--no-pause]` | "DCG as an IEMS dependency" in three chapters ([Presenting the story](#presenting-the-story)) |
+| `./demo.sh prepare` | Fetch everything `story` needs (pinned images, Maven volume with every plugin of the story's builds); afterwards the story runs offline |
+| `./demo.sh story [--no-pause]` | The compile story: IEMS built live without and with DCG, in five steps ([Presenting the story](#presenting-the-story)) |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
@@ -76,65 +76,46 @@ OK  every act gave its expected result
 
 ### Presenting the story
 
-`./demo.sh story` tells one story in three chapters: **DCG enters IEMS as a dependency**. It
-runs in its own compose project (`iems-story`, own volumes), so it never touches the data of
-`./demo.sh run`; both use ports 8080/8090, so stop one before the other (`./demo.sh down`).
+`./demo.sh story` builds IEMS **live from this checkout**, first without DCG and then with it,
+and shows what a field rename does in each case. Every compile runs in the pinned
+`maven:3.9-eclipse-temurin-21` container with `~/.m2` in the `iems-story-m2` volume (no Java on
+the machine), offline (`--network none`). `./demo.sh run` is not changed by it.
 
 ```bash
-./demo.sh prepare          # once, online: pinned images, Maven volume with DCG's plugin
-./demo.sh story            # all three chapters, Enter between them (--no-pause: no prompts)
-./demo.sh story 2          # one chapter on its own
+./demo.sh prepare          # once, online: pinned images, Maven volume (DCG from .dcg-ref + all plugins)
+./demo.sh story            # five steps, Enter between them (--no-pause: no prompts)
 ```
 
-After `prepare` the story needs no network: images are local, compose runs with `--pull never`
-and the Maven gate runs with `--network none`. No Java is needed on the machine: the gate runs in
-`maven:3.9-eclipse-temurin-21` with `~/.m2` in the `iems-story-m2` volume, where `prepare` built
-DCG's starter and `contract-maven-plugin` from the commit in `.dcg-ref`.
+| Step | What happens | Expected |
+|---|---|---|
+| 1 Build and run WITHOUT DCG | `mvn package`: no DCG starter, no plugin. `jar tf` shows no DCG (no `BOOT-INF/lib/contract-*` jar, no `com/iems/dcg/validation` class). The jar runs on the demo SQLite profile; Newman is green; a student applies and `purpose` is stored. | PASS |
+| 2 Rename `purpose` -> `reason` | A developer renames the field in `ScholarshipDto` (and the service) and in the request contract (`demo/compile-story/*.patch`, applied with `git apply`). `mvn package`: BUILD SUCCESS. | BUILD SUCCESS |
+| 3 The real failure at run time | The app restarts with that jar. Newman goes red on "01 Apply" (`result.purpose`); a client that still sends `purpose` gets HTTP 200, `"reason": null`, and the row has `purpose` NULL in SQLite. | BREAK SHOWN |
+| 4 Build and run WITH DCG | Revert. `mvn package -Pdcg`: six DCG checks PASS (four event contracts, the request contract, the schema generated from `ScholarshipDto`). `jar tf` shows the starter, contract-core and the guard classes. The app runs with the runtime guard on; Newman is green; a client that sends `reason` gets HTTP 422 naming `$.purpose`, nothing saved. | PASS |
+| 5 The same rename WITH DCG | `mvn package -Pdcg` fails at `validate`: `DCG compatibility failed: [Field removed: purpose]`. With only the Java rename (contract forgotten), the generated-schema check fails the same way after compiling. `ls target/`: no jar. The running app is the same container with the same jar; Newman still green. | BUILD FAILURE |
 
-1. **IEMS on its own.** Only `iems` (+ `demo-init`) starts. A demo student (created like the
-   Newman collection; the password stays in `demo/.env.story-student` and is never printed)
-   applies for a scholarship. The row is shown through the API and straight from the SQLite file
-   in the `iems_data` volume, read-only (`keinos/sqlite3`, pinned digest).
-2. **IEMS breaks without DCG.** IEMS restarts with DEBUG for two Spring MVC loggers only (it logs
-   nothing per request at INFO; `demo/story-debug.yaml`). *Loud:* `"amountRequested": "five
-   thousand"` gets a generic HTTP 400 from Java's type check. *Silent:* `purpose` renamed to
-   `reason` gets HTTP 200, and the API and SQLite both show `purpose` NULL: the data is gone
-   and nothing noticed.
-3. **IEMS protected by DCG.** *Build time:* the Maven plugin (`-Pdcg-demo`) fails
-   `mvn -o validate` on the type change (`amount (number -> string)`, the fixture
-   `scripts/dcg/fixtures/multiple-breaking/scholarship.json`, copied into the container only;
-   `contracts/` is never changed), while plain `mvn -o validate` passes. Then DCG and the AI model
-   join the running IEMS on the same volumes (the iems container is not touched). *Run time:* IEMS
-   restarts with the DCG starter's guard on (`demo/story-guard.yaml`, contract
-   `runtime-contracts/iems.scholarship.applied/v2.json` mounted read-only); the same rename now
-   gets HTTP 422 naming `$.purpose`, one WARN line, and SQLite shows no new row.
+How it is built:
 
-Contract v2 adds an optional `purpose` that must be a non-empty string when present. DCG checks
-v1 -> v2 as compatible in BACKWARD mode; the first design, with `purpose` required, failed
-(`Required field added: purpose`), so the design changed, not the rule.
+- **Profile `dcg`** (`pom.xml`): the DCG starter, `src/dcg/java` (runtime guard, its validator
+  config and the 422 handler) and `src/test-dcg/java`, and `contract-maven-plugin`. Without it,
+  `ScholarshipService` publishes the APPLIED event directly (`DirectScholarshipAppliedPublisher`).
+  CI builds and tests both ways; the published image, the Dockerfile and `./demo.sh run` use
+  `-Pdcg`.
+- **`api-contracts/`**: the `POST /api/scholarships` request contract (BACKWARD, checked in `dcg`
+  and `dcg-demo`), and the JSON Schema generated from `ScholarshipDto` by victools 4.38.0, committed
+  as the approved base. `ScholarshipDto` is the request and the response body, so response fields
+  (`id`, `status`, `studentName`, ...) are checked too, which is right: removing or renaming a field
+  a client reads breaks that client. See [api-contracts/README.md](api-contracts/README.md).
+- **The running app** uses a copy of the jar (`demo/run/iems.jar`, git-ignored), so `mvn clean`
+  cannot take the file away from it. It runs in the Maven image on an internal Docker network
+  (`iems-story-net`, no internet, no host port) with Newman, so it does not clash with
+  `./demo.sh up`. SQLite is read with `keinos/sqlite3` (pinned digest), read-only.
+- **The developer's edits** are reverted after the scenario, on failure, on Ctrl-C and on exit;
+  the story refuses to start when the edited files have local changes and checks at the end that
+  `git status` is what it was before. Logs of every build and Newman run: `demo/run/`.
 
-The story uses the pinned IEMS image (`IEMS_IMAGE` from `demo/images.env`, or your shell or
-`demo/.env`), which has the guard; `prepare` builds nothing. To try changes in this checkout, opt
-in to a local build: `./demo.sh prepare --build-local` (or `DEMO_STORY_IEMS_IMAGE=local ./demo.sh
-prepare`), then `DEMO_STORY_IEMS_IMAGE=local ./demo.sh story`; the story then says
-`LOCAL BUILD of this checkout` wherever it names the image. `DEMO_STORY_IEMS_IMAGE=<image>` uses
-any other image.
-
-On a MacBook (arm64), after `./demo.sh reset --yes` (which keeps the `iems-story-m2` volume),
-`prepare` took 113 s (images 110 s, Maven volume 2 s, no IEMS build); from a fully cold machine add
-about 275 s for the Maven volume. The local IEMS build (`--build-local`) adds about 476 s. Then the
-story ends with:
-
-```text
-== Story summary ==
-  IEMS image: ghcr.io/s-idd/iems@sha256:b44db87ebe8a... (images.env, commit 8e144014dc13)
-  #  CHAPTER                    EXPECTED       RESULT         TIME
-  1  IEMS on its own            PASS           PASS           8s
-  2  IEMS breaks without DCG    BREAKS SHOWN   BREAKS SHOWN   10s
-  3  IEMS protected by DCG      PROTECTED      PROTECTED      18s
-  total 36s
-OK  every chapter behaved as expected
-```
+`./demo.sh down` stops the story's app, `./demo.sh reset` also deletes its data volume and
+`demo/run/` (the Maven volume is kept).
 
 Not in the Docker demo: the timeout / invalid-output / disagreement test adapters, the webhook, the Maven/Gradle gate, migrations, evidence replay and backup; those stay in the older native guides ([docs/iems-command-demo-dcg](docs/iems-command-demo-dcg/README.md)).
 
@@ -201,8 +182,9 @@ docker compose logs -f
 
 3. **Build and run the application**:
 
-IEMS depends on `com.ideas.contracts:contract-validation-spring-boot-starter`, which is not
-published to a remote Maven repository. Install it into `~/.m2` first. `.dcg-ref` in the repo
+With `-Pdcg`, IEMS uses `com.ideas.contracts:contract-validation-spring-boot-starter` and
+`contract-maven-plugin`, which are not published to a remote Maven repository. Install them into
+`~/.m2` first. `.dcg-ref` in the repo
 root holds the DCG commit IEMS builds and tests against (one full SHA of
 [data-contract-governance](https://github.com/S-idd/data-contract-governance)); CI builds the
 starter from that commit too.
@@ -214,8 +196,9 @@ starter from that commit too.
 # Safe to re-run: it does nothing when that commit is already installed (--force rebuilds).
 ./scripts/dev/install-dcg-starter.sh
 
-# Build the main application
+# Build the main application: without DCG, or with DCG (starter + runtime guard + contract checks)
 mvn clean package -DskipTests
+mvn clean package -DskipTests -Pdcg
 
 # Run the application
 mvn spring-boot:run

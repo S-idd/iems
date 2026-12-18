@@ -26,7 +26,7 @@ import org.springframework.kafka.support.serializer.JsonDeserializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import com.iems.kafka.model.AccessibilityEvent;
-import com.iems.dcg.validation.IemsEventJson;
+import com.iems.kafka.IemsEventJson;
 
 /**
  * Kafka configuration for event-driven communication.
