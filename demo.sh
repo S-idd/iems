@@ -77,8 +77,11 @@ Usage: ./demo.sh <command> [options]
                      and its source commit (org.opencontainers.image.revision).
   run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
                      Starts the stack first if needed. Pauses for Enter between acts on a terminal.
-  prepare            Fetch everything ./demo.sh story needs (images, a Maven volume with DCG's plugin
-                     built from .dcg-ref, the story's IEMS image); after this the story runs offline.
+  prepare [--build-local]
+                     Fetch everything ./demo.sh story needs (the pinned images, a Maven volume with
+                     DCG's plugin built from .dcg-ref); after this the story runs offline.
+                     --build-local also builds IEMS from this checkout (iems-story:local); use it
+                     with DEMO_STORY_IEMS_IMAGE=local ./demo.sh story.
   story [1|2|3] [--no-pause]
                      "DCG as an IEMS dependency" in 3 chapters: 1 IEMS on its own, 2 IEMS breaks
                      without DCG, 3 IEMS protected by DCG (Maven plugin + starter). No number = all,
@@ -100,7 +103,8 @@ URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
 Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
 with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
-Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE; DEMO_STORY_IEMS_IMAGE=<image> skips the local IEMS build
+Story: IEMS is the pinned IEMS_IMAGE; DEMO_STORY_IEMS_IMAGE=local (a local build) or =<image>.
+Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running,
             8 stale stack (made with another demo/.env: ./demo.sh reset --yes)
 EOF

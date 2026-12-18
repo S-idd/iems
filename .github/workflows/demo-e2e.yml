@@ -248,8 +248,8 @@ jobs:
         run: ./demo.sh reset --yes
 
   # ./demo.sh prepare + story: "DCG as an IEMS dependency" in 3 chapters, on both architectures.
-  # prepare builds the story's IEMS image from this checkout (iems-story:local) until the runtime
-  # guard is in a pinned image, so this job takes longer than the demo job.
+  # The story uses the pinned IEMS image from demo/images.env (it has the runtime guard); prepare
+  # builds nothing unless --build-local is given.
   story:
     name: demo.sh story on ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
@@ -277,7 +277,8 @@ jobs:
           grep -E '^  1  IEMS on its own +PASS +PASS ' story.txt
           grep -E '^  2  IEMS breaks without DCG +BREAKS SHOWN +BREAKS SHOWN ' story.txt
           grep -E '^  3  IEMS protected by DCG +PROTECTED +PROTECTED ' story.txt
-          grep -F 'LOCAL BUILD of this checkout' story.txt
+          grep -F "IEMS image: $(sed -n 's/^IEMS_IMAGE=//p' demo/images.env) (images.env, commit " story.txt
+          if grep -F 'LOCAL BUILD' story.txt; then echo '::error::the story used a local build'; exit 1; fi
           grep -F 'DCG compatibility failed: [Field type changed: amount (number -> string)]' story.txt
 
       - name: ./demo.sh story 3 --no-pause (a chapter on its own, on the same data)
@@ -300,7 +301,7 @@ jobs:
         run: |
           mkdir -p story-logs
           for svc in iems dcg dcgaimodel demo-init; do
-            IEMS_IMAGE=iems-story:local docker compose -p iems-story -f demo/compose.yaml logs --no-color "$svc" \
+            docker compose -p iems-story -f demo/compose.yaml logs --no-color "$svc" \
               > "story-logs/$svc.log" 2>&1 || true
           done
           if [ -f demo/.env ]; then
