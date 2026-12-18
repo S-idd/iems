@@ -1,5 +1,14 @@
 # IEMS live API demo in Postman
 
+## Manual demo (no scripts)
+
+For [the manual demo runbook](../docs/manual-demo.md): import the collection and
+[`iems-manual-demo.postman_environment.json`](iems-manual-demo.postman_environment.json), select
+**IEMS Manual Demo (local-demo-only)**, and click the requests of the **Manual demo** folder in order.
+The environment points at `http://127.0.0.1:8080` and holds the demo admin password of the
+`manual-demo` Spring profile (`local-demo-only-admin`). That value is fake and public on purpose: the
+profile only starts on a loopback address (see `src/main/resources/application-manual-demo.properties`).
+
 Import [the collection](iems-api-collection.json) and [the local environment](iems-demo.postman_environment.json) into Postman. Select **IEMS Demo (local)**, set its `adminPassword` to the same value used for `IEMS_DEMO_ADMIN_PASSWORD` by the API server, and run the **whole collection in order**. The collection shows authentication, schools, students, scholarships, accessibility reports, notifications, and final cleanup. Each request has a status check; key responses also verify the returned record or state. A new run ID avoids name collisions when the demo is repeated.
 
 Start the API against a disposable SQLite database with the `db-demo,db-sqlite` profiles. The example below assumes the application JAR has already been built with `mvn package`:

@@ -36,8 +36,9 @@ import com.iems.model.dto.ApiResponse;
 /**
  * Every class that crosses the REST API (a {@code @RequestBody} parameter or what a controller
  * returns) must have an approved JSON Schema under {@code api-contracts/<contract-id>/v<N>.json}, so
- * DCG can check it at build time. A new DTO without one fails this test, and so does a controller
- * that returns an entity or any other type that is not a DTO.
+ * DCG can check it at build time, and a check in the pom's dcg profile (the schema generated from the
+ * class against that approved version). A new DTO without both fails this test, and so does a
+ * controller that returns an entity or any other type that is not a DTO.
  *
  * <p>Contract id: {@code iems.scholarship.dto} for ScholarshipDto (the first one), otherwise
  * {@code iems.dto.<SimpleClassName>}.
@@ -124,6 +125,20 @@ class ApiContractCoverageTest {
         }
     }
 
+    /** The dcg profile has an execution checking the generated schema of this class. */
+    static boolean hasPomCheck(String pom, Class<?> dto) {
+        String id = contractId(dto);
+        int at = pom.indexOf("<candidateSchema>${dcg.generated.dir}/" + dto.getSimpleName() + ".json</candidateSchema>");
+        if (at < 0) {
+            return false;
+        }
+        int start = pom.lastIndexOf("<execution>", at);
+        String execution = pom.substring(start, pom.indexOf("</execution>", at));
+        return execution.contains("<contractId>" + id + "</contractId>")
+                && execution.matches("(?s).*<baseSchema>\\$\\{dcg\\.baseline\\.dir}/api-contracts/"
+                        + java.util.regex.Pattern.quote(id) + "/v[0-9]+\\.json</baseSchema>.*");
+    }
+
     static boolean hasApprovedVersion(String contractId) throws IOException {
         Path dir = API_CONTRACTS.resolve(contractId);
         if (!Files.isDirectory(dir)) {
@@ -147,8 +162,17 @@ class ApiContractCoverageTest {
                         + "   used by " + e.getValue());
             }
         }
+        String pom = Files.readString(Path.of("pom.xml"));
+        for (var e : api.entrySet()) {
+            Class<?> dto = Class.forName(e.getKey());
+            if (!hasPomCheck(pom, dto)) {
+                missing.add(dto.getSimpleName() + " has no check-compat execution in the dcg profile of pom.xml "
+                        + "(candidate ${dcg.generated.dir}/" + dto.getSimpleName() + ".json, base "
+                        + "${dcg.baseline.dir}/api-contracts/" + contractId(dto) + "/v<N>.json)");
+            }
+        }
         if (!missing.isEmpty()) {
-            fail("Classes that cross the API without an approved schema (how to add one: "
+            fail("Classes that cross the API without an approved schema or its DCG check (how to add one: "
                     + "api-contracts/README.md; the owner approves it):\n  " + String.join("\n  ", missing));
         }
     }
