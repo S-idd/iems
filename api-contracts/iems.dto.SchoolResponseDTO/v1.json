@@ -1,0 +1,116 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "active" : {
+      "type" : "boolean"
+    },
+    "address" : {
+      "type" : "string"
+    },
+    "affiliationBody" : {
+      "type" : "string"
+    },
+    "affiliationNumber" : {
+      "type" : "string"
+    },
+    "affiliationType" : {
+      "type" : "string"
+    },
+    "board" : {
+      "type" : "string"
+    },
+    "city" : {
+      "type" : "string"
+    },
+    "code" : {
+      "type" : "string"
+    },
+    "contactEmail" : {
+      "type" : "string"
+    },
+    "contactPhone" : {
+      "type" : "string"
+    },
+    "createdAt" : {
+      "type" : "string",
+      "format" : "date-time"
+    },
+    "description" : {
+      "type" : "string"
+    },
+    "district" : {
+      "type" : "string"
+    },
+    "establishedYear" : {
+      "type" : "integer"
+    },
+    "facilities" : {
+      "type" : "string"
+    },
+    "fullAddress" : {
+      "type" : "string"
+    },
+    "hasHostel" : {
+      "type" : "boolean"
+    },
+    "hasLaboratory" : {
+      "type" : "boolean"
+    },
+    "hasLibrary" : {
+      "type" : "boolean"
+    },
+    "hasSportsComplex" : {
+      "type" : "boolean"
+    },
+    "hasTransport" : {
+      "type" : "boolean"
+    },
+    "id" : {
+      "type" : "integer"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "principalEmail" : {
+      "type" : "string"
+    },
+    "principalName" : {
+      "type" : "string"
+    },
+    "principalPhone" : {
+      "type" : "string"
+    },
+    "remarks" : {
+      "type" : "string"
+    },
+    "scholarshipCount" : {
+      "type" : "integer"
+    },
+    "state" : {
+      "type" : "string"
+    },
+    "studentCount" : {
+      "type" : "integer"
+    },
+    "totalFaculty" : {
+      "type" : "integer"
+    },
+    "totalStudents" : {
+      "type" : "integer"
+    },
+    "type" : {
+      "type" : "string"
+    },
+    "updatedAt" : {
+      "type" : "string",
+      "format" : "date-time"
+    },
+    "website" : {
+      "type" : "string"
+    },
+    "zipCode" : {
+      "type" : "string"
+    }
+  }
+}

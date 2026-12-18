@@ -1,0 +1,60 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "active" : {
+      "type" : "boolean"
+    },
+    "address" : {
+      "type" : "string"
+    },
+    "city" : {
+      "type" : "string"
+    },
+    "code" : {
+      "type" : "string",
+      "maxLength" : 50,
+      "pattern" : "[A-Za-z0-9]+"
+    },
+    "country" : {
+      "type" : "string"
+    },
+    "description" : {
+      "type" : "string"
+    },
+    "district" : {
+      "type" : "string",
+      "maxLength" : 100
+    },
+    "email" : {
+      "type" : "string",
+      "format" : "email"
+    },
+    "establishedYear" : {
+      "type" : "integer"
+    },
+    "id" : {
+      "type" : "integer"
+    },
+    "name" : {
+      "type" : "string",
+      "minLength" : 1
+    },
+    "phone" : {
+      "type" : "string"
+    },
+    "state" : {
+      "type" : "string"
+    },
+    "studentCapacity" : {
+      "type" : "integer"
+    },
+    "website" : {
+      "type" : "string"
+    },
+    "zipCode" : {
+      "type" : "string"
+    }
+  },
+  "required" : [ "name" ]
+}
