@@ -1,5 +1,12 @@
 # Inclusive Education Management System (IEMS)
 
+## Manual demo (no scripts)
+
+[docs/manual-demo.md](docs/manual-demo.md): IEMS built and run by hand (`mvn`, `java -jar`,
+Postman, `sqlite3`), first without DCG (a renamed field silently loses data), then with
+`mvn clean package -Pdcg` (the same change fails the build). Every API class is checked; the runbook
+ends with the answer sheet of what DCG catches and what it does not.
+
 ## Demo in 3 commands
 
 IEMS, the DCG contract-service and the dcgaimodel advisory model, on Docker (macOS arm64 or

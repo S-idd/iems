@@ -8,7 +8,12 @@
 src/main/resources/application-dev.properties
 src/main/resources/application-prod.properties
 src/main/resources/application-dev.properties
-src/main/resources/application.properties
+# application.properties is tracked (no secrets, no personal values). Personal/local overrides go in
+# ./application-local.properties (repo root, imported if present, never packaged into the jar).
+/application-local.properties
+src/main/resources/application-local.properties
+# Manual demo (docs/manual-demo.md): the copied jar and its SQLite database
+/run/
 # Local DCG binary installation, audit databases and credentials
 /.dcg/
 /.env.dcg

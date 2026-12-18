@@ -128,6 +128,22 @@ jobs:
             -Daether.connector.http.retryHandler.count=5 \
             install -pl contract-validation-spring-boot-starter,contract-maven-plugin -am
 
+      # Strict baseline: on a pull request DCG checks against the APPROVED schemas of the target
+      # branch, never the PR's own copies. A PR that changes a DTO and edits its approved schema to
+      # match still fails here (the immutability job reports the edited file as well). A check that
+      # points at a version that is not on the target branch yet fails too: approve the schema first.
+      - name: Approved schemas from the target branch (pull requests)
+        if: github.event_name == 'pull_request' && matrix.build == 'with-dcg'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          baseline="$RUNNER_TEMP/dcg-baseline"
+          mkdir -p "$baseline"
+          git archive "origin/$BASE_REF" contracts api-contracts runtime-contracts | tar -x -C "$baseline"
+          echo "DCG base schemas from origin/$BASE_REF ($(git rev-parse --short "origin/$BASE_REF")):"
+          (cd "$baseline" && find . -name 'v*.json' | sort | sed 's/^/  /')
+          echo "MVN_PROFILE=$MVN_PROFILE -Ddcg.baseline.dir=$baseline" >> "$GITHUB_ENV"
+
       - name: Validate Maven project
         run: mvn validate $MVN_PROFILE
 

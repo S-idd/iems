@@ -8,7 +8,7 @@ DCG CLI act and DCG's contract registry use every folder of `contracts/`.
 | Folder | What | Checked |
 |---|---|---|
 | `iems.scholarship.request/` | The `POST /api/scholarships` request body, written by hand. `v1.json` is the approved version, `candidate.json` the proposed one. | `validate` phase, `-Pdcg` and `-Pdcg-demo` |
-| `iems.scholarship.dto/` | `v1.json`: the JSON Schema generated from `com.iems.model.dto.ScholarshipDto` (victools 4.38.0), committed as the approved base. Each `-Pdcg` build generates it again from the compiled class and checks it against this base, so a rename made only in Java fails the build too. | `process-classes` phase, `-Pdcg` |
+| `iems.scholarship.dto/` | The JSON Schema generated from `com.iems.model.dto.ScholarshipDto` (victools 4.38.0). `v1.json` was the first approved base; `v2.json` (checked now) adds the `required` rules. Each `-Pdcg` build generates it again from the compiled class and checks it, so a rename made only in Java fails the build too. | `process-classes` phase, `-Pdcg` |
 
 `ScholarshipDto` is both the request and the response body of the scholarship endpoints, so the
 generated schema also covers response-only fields (`id`, `status`, `studentName`, ...). That is
@@ -42,9 +42,12 @@ Spring's `Page<T>`, `Map<String, Object>` statistics, scalars, and the DCG webho
 crosses the API without an approved schema (for example a new DTO, or an entity returned
 directly).
 
-Today the `-Pdcg` build checks `ScholarshipDto` against `iems.scholarship.dto/v1.json`; the checks of
-all ten classes against the approved versions on `main` come in a follow-up PR (an approved schema
-has to be on `main` before CI can check against it).
+Each `-Pdcg` build generates the ten schemas again from the compiled classes
+(`target/generated-contracts/<Class>.json`) and checks each against its approved version
+(`process-classes` phase, one `check-compat` execution per class in the `dcg` profile of `pom.xml`;
+ScholarshipDto against `iems.scholarship.dto/v2.json`). On a pull request CI reads the approved
+versions from the target branch (`-Ddcg.baseline.dir`, a `git archive` of `origin/main`), not from
+the PR branch.
 
 ## Approved versions are immutable
 

@@ -12,6 +12,305 @@
   ],
   "item": [
     {
+      "name": "Manual demo",
+      "description": "For docs/manual-demo.md: click 01-06 in order (07 only in step 4, with the DCG runtime guard on). Uses the IEMS Manual Demo environment (http://127.0.0.1:8080). The rest of the collection is the full API tour.",
+      "item": [
+        {
+          "name": "01 Login demo admin",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.variables.get('adminPassword')) throw new Error('Set adminPassword in the IEMS Demo environment before running.');",
+                  "['adminToken','studentToken','studentRefreshToken','schoolId','studentUserId','studentId','scholarshipId','rejectId','cancelId','reportId','notificationId'].forEach(key => pm.collectionVariables.unset(key));",
+                  "pm.collectionVariables.set('runId', Date.now().toString(36) + Math.random().toString(36).slice(2, 6));",
+                  "pm.collectionVariables.set('userPassword', 'Demo-' + pm.collectionVariables.get('runId') + '-Pass!');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"!!result.accessToken\", () => pm.expect(!!result.accessToken).to.be.true);",
+                  "pm.test(\"result.user.role === 'ADMIN'\", () => pm.expect(result.user.role === 'ADMIN').to.be.true);",
+                  "pm.collectionVariables.set('adminToken', String(result.accessToken));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Step 1. Logs in as demo-admin (password from the IEMS Manual Demo environment) and starts a fresh run: clears saved IDs and tokens, creates a run ID. The token is saved automatically (Tests tab).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"demo-admin\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "02 Create school",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"!!result.data.id\", () => pm.expect(!!result.data.id).to.be.true);",
+                  "pm.collectionVariables.set('schoolId', String(result.data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/schools",
+            "description": "Step 1. Creates a school for this run.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman School {{runId}}\",\n  \"code\": \"P{{runId}}\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"district\": \"Bengaluru Urban\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "03 Register student user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"result.role === 'STUDENT'\", () => pm.expect(result.role === 'STUDENT').to.be.true);",
+                  "pm.collectionVariables.set('studentUserId', String(result.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "Step 1. Registers a student user in that school.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"student{{runId}}\",\n  \"password\": \"{{userPassword}}\",\n  \"email\": \"student{{runId}}@example.test\",\n  \"role\": \"STUDENT\",\n  \"firstName\": \"Demo\",\n  \"lastName\": \"Student\",\n  \"schoolId\": \"{{schoolId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "04 Login student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"!!result.accessToken\", () => pm.expect(!!result.accessToken).to.be.true);",
+                  "pm.collectionVariables.set('studentToken', String(result.accessToken));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Step 1. Logs in as the student; the token is saved for Apply.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"student{{runId}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "05 Create student profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"!!result.data.id\", () => pm.expect(!!result.data.id).to.be.true);",
+                  "pm.collectionVariables.set('studentId', String(result.data.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/students",
+            "description": "Step 1. Creates the student profile that applies.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{studentUserId}}\",\n  \"studentNumber\": \"N{{runId}}\",\n  \"hasDisability\": true,\n  \"disabilities\": [\n    \"VISUAL\"\n  ],\n  \"currentYear\": 2,\n  \"gpa\": 3.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "06 Apply",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"result.status === 'PENDING'\", () => pm.expect(result.status === 'PENDING').to.be.true);",
+                  "pm.test(\"result.purpose === 'Assistive equipment'\", () => pm.expect(result.purpose === 'Assistive equipment').to.be.true);",
+                  "pm.collectionVariables.set('scholarshipId', String(result.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/scholarships",
+            "description": "Steps 1, 3, 4, 5. The scholarship application. Send it again after each restart: HTTP 200 every time; the purpose test turns red when the running jar lost the purpose field (step 3).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scholarshipName\": \"Access Fund\",\n  \"studentId\": \"{{studentId}}\",\n  \"amountRequested\": 1000,\n  \"purpose\": \"Assistive equipment\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "07 Empty purpose (runtime guard)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.response.to.have.status(422));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"result.code === 'CONTRACT_PAYLOAD_INVALID'\", () => pm.expect(result.code === 'CONTRACT_PAYLOAD_INVALID').to.be.true);",
+                  "pm.test(\"result.field === '$.purpose'\", () => pm.expect(result.field === '$.purpose').to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/scholarships",
+            "description": "Step 4 only, with the jar built with -Pdcg and started with --contract.validation.enabled=true: the DCG runtime guard rejects the APPLIED event (contract iems.scholarship.applied v2, purpose minLength 1) with HTTP 422 and no row is saved. Without the guard this returns 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scholarshipName\": \"Access Fund\",\n  \"studentId\": \"{{studentId}}\",\n  \"amountRequested\": 1000,\n  \"purpose\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Authentication",
       "description": "Start here: log in as demo-admin and initialize a fresh run.",
       "item": [

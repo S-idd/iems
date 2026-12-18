@@ -41,8 +41,8 @@ COPY scripts/ci/write-maven-settings.sh /usr/local/bin/write-maven-settings.sh
 ENV MAVEN_SETTINGS=/opt/maven-settings.xml
 COPY pom.xml .
 # The dcg profile's contract checks run in step 1 as well (the plugin must resolve), so they need
-# the contracts. Step 1 has no real classes: the DTO schema is generated from the throwaway class
-# and the DTO check compares the committed base with itself. Step 2 runs every check for real.
+# the contracts. Step 1 has no real classes: victools generates a schema from the throwaway class
+# only, and the per-class API checks are switched off (phase none). Step 2 runs every check for real.
 COPY contracts ./contracts
 COPY api-contracts ./api-contracts
 RUN set -eux; \
@@ -61,8 +61,8 @@ RUN set -eux; \
         -Daether.connector.http.retryHandler.count=5 \
         -DskipTests \
         -Pdcg \
-        -Ddcg.dto.class=dcgresolve.Resolve \
-        -Ddcg.dto.candidate=/app/api-contracts/iems.scholarship.dto/v1.json \
+        -Ddcg.schema.package=dcgresolve \
+        -Ddcg.api.check.phase=none \
         package \
         && break; \
       if [ "$attempt" -eq 3 ]; then \

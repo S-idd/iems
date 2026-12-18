@@ -111,10 +111,23 @@ add("Cleanup", "Delete student", "DELETE", "/api/students/{{studentId}}", "admin
 add("Cleanup", "Delete school", "DELETE", "/api/schools/{{schoolId}}", "admin", checks=["result.success === true"])
 add("Cleanup", "Logout student", "POST", "/api/auth/logout", "student", status=204)
 
+# Manual demo (docs/manual-demo.md): click these one by one, in order. 01-06 set up a student and
+# apply; 07 shows the DCG runtime guard (only with the guard on). Not part of the full-collection run
+# that demo.sh does (it selects its folders by name).
+M = "Manual demo"
+add(M, "Login demo admin", "POST", "/api/auth/login", body={"username": "demo-admin", "password": "{{adminPassword}}"}, checks=["!!result.accessToken", "result.user.role === 'ADMIN'"], save=("adminToken", "result.accessToken"), before=groups["Authentication"][0]["event"][0]["script"]["exec"], description="Step 1. Logs in as demo-admin (password from the IEMS Manual Demo environment) and starts a fresh run: clears saved IDs and tokens, creates a run ID. The token is saved automatically (Tests tab).")
+add(M, "Create school", "POST", "/api/schools", "admin", school, checks=["!!result.data.id"], save=("schoolId", "result.data.id"), description="Step 1. Creates a school for this run.")
+add(M, "Register student user", "POST", "/api/auth/register", "admin", {"username": "student{{runId}}", "password": "{{userPassword}}", "email": "student{{runId}}@example.test", "role": "STUDENT", "firstName": "Demo", "lastName": "Student", "schoolId": "{{schoolId}}"}, checks=["result.role === 'STUDENT'"], save=("studentUserId", "result.id"), description="Step 1. Registers a student user in that school.")
+add(M, "Login student", "POST", "/api/auth/login", body={"username": "student{{runId}}", "password": "{{userPassword}}"}, checks=["!!result.accessToken"], save=("studentToken", "result.accessToken"), description="Step 1. Logs in as the student; the token is saved for Apply.")
+add(M, "Create student profile", "POST", "/api/students", "admin", student, checks=["!!result.data.id"], save=("studentId", "result.data.id"), description="Step 1. Creates the student profile that applies.")
+add(M, "Apply", "POST", "/api/scholarships", "student", application, checks=["result.status === 'PENDING'", "result.purpose === 'Assistive equipment'"], save=("scholarshipId", "result.id"), description="Steps 1, 3, 4, 5. The scholarship application. Send it again after each restart: HTTP 200 every time; the purpose test turns red when the running jar lost the purpose field (step 3).")
+add(M, "Empty purpose (runtime guard)", "POST", "/api/scholarships", "student", {**application, "purpose": ""}, status=422, checks=["result.code === 'CONTRACT_PAYLOAD_INVALID'", "result.field === '$.purpose'"], description="Step 4 only, with the jar built with -Pdcg and started with --contract.validation.enabled=true: the DCG runtime guard rejects the APPLIED event (contract iems.scholarship.applied v2, purpose minLength 1) with HTTP 422 and no row is saved. Without the guard this returns 200.")
+
 collection = {
     "info": {"name": "IEMS API | Live Demo", "description": "Run the whole collection in order against a disposable IEMS database. Import the IEMS Demo environment, set adminPassword, start the local API, and seed one demo notification as described in postman/README.md. Requests create their own school, student and scholarship records, then demonstrate search, state transitions, access control and cleanup. Every IEMS controller route is covered. DCG checks are a separate demo.", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
     "variable": [{"key": "baseUrl", "value": "http://127.0.0.1:8090"}],
     "item": [
+        {"name": "Manual demo", "description": "For docs/manual-demo.md: click 01-06 in order (07 only in step 4, with the DCG runtime guard on). Uses the IEMS Manual Demo environment (http://127.0.0.1:8080). The rest of the collection is the full API tour.", "item": groups["Manual demo"]},
         {"name": "Authentication", "description": "Start here: log in as demo-admin and initialize a fresh run.", "item": groups["Authentication"]},
         {"name": "Schools", "description": "Create a school and demonstrate listing, lookup, filters, search and update.", "item": groups["Schools"]},
         {"name": "Students", "description": "Register and authenticate a student, refresh the token, then demonstrate student profile endpoints.", "item": [
