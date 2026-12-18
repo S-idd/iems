@@ -274,6 +274,8 @@ jobs:
 
       - name: ./demo.sh story --no-pause
         run: |
+          # The output files live in the checkout (untracked): create them first so they are in "before".
+          touch story.txt story2.txt
           before=$(git status --porcelain)
           ./demo.sh story --no-pause 2>&1 | tee story.txt
           grep -E '^  1  Build and run WITHOUT DCG +PASS +PASS ' story.txt
