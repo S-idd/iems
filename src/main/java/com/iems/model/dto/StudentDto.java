@@ -22,7 +22,7 @@ public class StudentDto {
     private String accommodationsNeeded;
     private String assistiveTechnology;
     private LocalDate enrollmentDate;
-    private String major;
+    private String fieldOfStudy;
     private Integer currentYear;
     private Double gpa;
 
@@ -155,12 +155,12 @@ public class StudentDto {
         this.enrollmentDate = enrollmentDate;
     }
 
-    public String getMajor() {
-        return major;
+    public String getFieldOfStudy() {
+        return fieldOfStudy;
     }
 
-    public void setMajor(String major) {
-        this.major = major;
+    public void setFieldOfStudy(String fieldOfStudy) {
+        this.fieldOfStudy = fieldOfStudy;
     }
 
     public Integer getCurrentYear() {

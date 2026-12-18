@@ -105,7 +105,7 @@ public class StudentService {
         student.setAccommodationsNeeded(dto.getAccommodationsNeeded());
         student.setAssistiveTechnology(dto.getAssistiveTechnology());
         student.setEnrollmentDate(dto.getEnrollmentDate());
-        student.setMajor(dto.getMajor());
+        student.setMajor(dto.getFieldOfStudy());
         student.setCurrentYear(dto.getCurrentYear());
         // StudentProfile.gpa is BigDecimal, dto.gpa is Double -> convert safely
         if (dto.getGpa() != null) {
@@ -156,8 +156,8 @@ public class StudentService {
         }
         
         // Update academic information
-        if (dto.getMajor() != null) {
-            student.setMajor(dto.getMajor());
+        if (dto.getFieldOfStudy() != null) {
+            student.setMajor(dto.getFieldOfStudy());
         }
         if (dto.getCurrentYear() != null) {
             student.setCurrentYear(dto.getCurrentYear());
@@ -229,7 +229,7 @@ public class StudentService {
         dto.setAccommodationsNeeded(student.getAccommodationsNeeded());
         dto.setAssistiveTechnology(student.getAssistiveTechnology());
         dto.setEnrollmentDate(student.getEnrollmentDate());
-        dto.setMajor(student.getMajor());
+        dto.setFieldOfStudy(student.getMajor());
         dto.setCurrentYear(student.getCurrentYear());
         dto.setGpa(student.getGpa() != null ? student.getGpa().doubleValue() : null);
         return dto;
