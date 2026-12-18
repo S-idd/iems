@@ -97,7 +97,7 @@ class ScholarshipGuardIntegrationTest {
         ScholarshipController controller = new ScholarshipController();
         ReflectionTestUtils.setField(controller, "scholarshipService", service);
         mvc = MockMvcBuilders.standaloneSetup(controller)
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new ContractPayloadExceptionHandler(), new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }
 

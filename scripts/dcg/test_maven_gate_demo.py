@@ -24,9 +24,9 @@ class GateConfigurationTests(unittest.TestCase):
                     if p.findtext('m:id', namespaces=NS) == 'dcg-demo']
         self.assertEqual(len(profiles), 1)
         self.assertIsNone(profiles[0].find('m:activation', NS))
-        self.assertEqual([p.findtext('m:id', namespaces=NS) for p in self.pom.findall('m:profiles/m:profile', NS)], ['dev', 'prod', 'dcg-demo'])
+        self.assertEqual([p.findtext('m:id', namespaces=NS) for p in self.pom.findall('m:profiles/m:profile', NS)], ['dev', 'prod', 'dcg-demo', 'dcg'])
 
-    def test_official_plugin_four_executions_at_validate(self):
+    def test_official_plugin_five_executions_at_validate(self):
         profile = next(p for p in self.pom.findall('m:profiles/m:profile', NS) if p.findtext('m:id', namespaces=NS) == 'dcg-demo')
         plugin = profile.find('m:build/m:plugins/m:plugin', NS)
         self.assertEqual(plugin.findtext('m:groupId', namespaces=NS), 'com.ideas.contracts')
@@ -34,9 +34,11 @@ class GateConfigurationTests(unittest.TestCase):
         self.assertEqual(plugin.findtext('m:version', namespaces=NS), '4.0.0-rc.1')
         self.assertEqual(plugin.findtext('m:configuration/m:remoteReportingMode', namespaces=NS), 'DISABLED')
         executions = plugin.findall('m:executions/m:execution', NS)
-        self.assertEqual(len(executions), 4)
+        # The four event contracts, then the POST /api/scholarships request contract (api-contracts/).
+        self.assertEqual(len(executions), 5)
         self.assertEqual([x.findtext('m:configuration/m:contractId', namespaces=NS) for x in executions],
-                         [f'iems.{name}' for name in ('accessibility', 'enrollment', 'notification', 'scholarship')])
+                         [f'iems.{name}' for name in ('accessibility', 'enrollment', 'notification', 'scholarship',
+                                                      'scholarship.request')])
         for execution in executions:
             self.assertEqual(execution.findtext('m:phase', namespaces=NS), 'validate')
             self.assertEqual([g.text for g in execution.findall('m:goals/m:goal', NS)], ['check-compat'])

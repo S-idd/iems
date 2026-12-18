@@ -22,3 +22,4 @@ __pycache__/
 # Demo compose secrets (created by demo/init-env.sh)
 /demo/.env
 /demo/.env.*
+/demo/run/

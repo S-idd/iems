@@ -7,9 +7,10 @@ name: Publish image
 #                      creates the multi-arch manifest with `docker buildx imagetools create`.
 # Tags: sha-<7 char sha> always, `main` on main, the version (for example 1.2.0) on v* tags.
 #
-# IEMS depends on the DCG Spring Boot starter, which is not on a remote Maven repository. Each
+# The image is built with -Pdcg (see the Dockerfile): the DCG Spring Boot starter and
+# contract-maven-plugin, which are not on a remote Maven repository. Each
 # arch job checks out S-idd/data-contract-governance at the commit pinned in .dcg-ref, installs
-# the starter into ~/.m2 with the runner's Maven (no wrapper download), stages the pinned jars and
+# the starter and the plugin into ~/.m2 with the runner's Maven (no wrapper download), stages the pinned jars and
 # poms, and passes them to the Dockerfile as the dcg-m2 named build context.
 # Same design as DCG's .github/workflows/publish-images.yml.
 
@@ -20,6 +21,9 @@ on:
       - ".dockerignore"
       - "pom.xml"
       - "src/main/**"
+      - "src/dcg/**"
+      - "contracts/**"
+      - "api-contracts/**"
       - ".dcg-ref"
       - "scripts/ci/smoke-image.sh"
       - "scripts/ci/write-maven-settings.sh"
@@ -140,7 +144,7 @@ jobs:
               -Dmaven.wagon.http.retryHandler.count=5 \
               -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
               -Daether.remoteRepositoryFilter.prefixes=false \
-              install -pl contract-validation-spring-boot-starter -am \
+              install -pl contract-validation-spring-boot-starter,contract-maven-plugin -am \
               && break
             if [ "$attempt" -eq 3 ]; then echo "::error::Maven failed after $attempt attempts"; exit 1; fi
             if [ "$attempt" -eq 1 ]; then wait_seconds=15; else wait_seconds=45; fi
@@ -288,7 +292,7 @@ jobs:
               -Dmaven.wagon.http.retryHandler.count=5 \
               -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
               -Daether.remoteRepositoryFilter.prefixes=false \
-              install -pl contract-validation-spring-boot-starter -am \
+              install -pl contract-validation-spring-boot-starter,contract-maven-plugin -am \
               && break
             if [ "$attempt" -eq 3 ]; then echo "::error::Maven failed after $attempt attempts"; exit 1; fi
             if [ "$attempt" -eq 1 ]; then wait_seconds=15; else wait_seconds=45; fi

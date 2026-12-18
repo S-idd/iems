@@ -6,11 +6,15 @@ import com.ideas.contracts.starter.ContractPayloadValidator;
 import com.ideas.contracts.starter.ContractValidationProperties;
 import com.iems.kafka.model.ScholarshipEvent;
 import com.iems.service.EventPublisherService;
+import com.iems.service.ScholarshipAppliedPublisher;
 import org.springframework.stereotype.Component;
 
-/** Validates the real APPLIED event immediately before the existing IEMS publisher. */
+/**
+ * Validates the real APPLIED event immediately before the existing IEMS publisher.
+ * Only in builds with -Pdcg (src/dcg/java); without DCG, DirectScholarshipAppliedPublisher is used.
+ */
 @Component
-public class ScholarshipAppliedEventBoundary {
+public class ScholarshipAppliedEventBoundary implements ScholarshipAppliedPublisher {
     public static final String CONTRACT_ID = "iems.scholarship.applied";
     // v2 adds the optional "purpose": a non-empty string when present. DCG checks v1 -> v2 as
     // BACKWARD compatible. IEMS always writes the field, so a request that loses it ("purpose"
@@ -31,6 +35,7 @@ public class ScholarshipAppliedEventBoundary {
         this.publisher = publisher;
     }
 
+    @Override
     public void publish(ScholarshipEvent event) {
         JsonNode serialized = mapper.valueToTree(event);
         publishSerialized(serialized, () -> publisher.publishScholarshipEvent(event));

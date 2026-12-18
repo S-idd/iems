@@ -2,8 +2,9 @@ package com.iems;
 
 import java.security.SecureRandom;
 import java.util.HexFormat;
-import com.ideas.contracts.starter.ContractValidationProperties;
-import com.iems.dcg.validation.ScholarshipAppliedEventBoundary;
+import com.iems.service.DirectScholarshipAppliedPublisher;
+import com.iems.service.ScholarshipAppliedPublisher;
+import org.springframework.util.ClassUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
@@ -23,10 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @ActiveProfiles("db-demo")
 public class IemsApplicationTests {
     @Autowired
-    private ContractValidationProperties contractValidationProperties;
-
-    @Autowired
-    private ScholarshipAppliedEventBoundary scholarshipAppliedEventBoundary;
+    private ScholarshipAppliedPublisher scholarshipAppliedPublisher;
     private static final String JWT_SECRET;
     private static final String ADMIN_PASSWORD;
 
@@ -48,7 +46,9 @@ public class IemsApplicationTests {
 
     @Test
     void contextLoads() {
-        assertTrue(contractValidationProperties.isEnabled());
-        assertTrue(scholarshipAppliedEventBoundary != null);
+        // Runs in both builds. Without -Pdcg the DCG starter is not on the classpath and the APPLIED
+        // event goes straight to the publisher; with -Pdcg, IemsDcgApplicationTests checks the guard.
+        boolean dcg = ClassUtils.isPresent("com.ideas.contracts.starter.ContractPayloadValidator", null);
+        assertTrue(dcg || scholarshipAppliedPublisher instanceof DirectScholarshipAppliedPublisher);
     }
 }

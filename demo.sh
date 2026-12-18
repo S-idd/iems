@@ -1071,16 +1071,18 @@ newman_stat() {
 }
 
 NEWMAN_FOLDERS='Authentication|Schools|Students|Scholarships|Accessibility Reports|Demo cleanup'
-act_newman() {
-  local net
-  net=$(docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-    --filter label=com.docker.compose.network=app --format '{{.Name}}' | head -n 1)
-  [ -n "$net" ] || die "$E_NOTUP" "the demo's app network is missing: ./demo.sh up"
-  info "postman/iems-api-collection.json with $(image_for newman), on network $net (baseUrl http://iems:8080)"
-  info "folders: $(printf '%s' "$NEWMAN_FOLDERS" | sed 's/|/, /g')"
-  warn "Notifications folder skipped: it needs a notification row seeded into the IEMS database (postman/README.md)"
 
-  local pw color=off out rc=0
+# newman_collection NETWORK BASE_URL: run postman/iems-api-collection.json (NEWMAN_FOLDERS) with
+# the Newman image on a Docker network. Sets NEWMAN_OUT (the CLI output with the stats line
+# removed, JWTs masked), NEWMAN_RC, NEWMAN_STATS (run.stats JSON), NEWMAN_REQ and NEWMAN_ASRT.
+# Used by `run` (act 2) and by the compile story.
+NEWMAN_OUT=''
+NEWMAN_RC=0
+NEWMAN_STATS=''
+NEWMAN_REQ=''
+NEWMAN_ASRT=''
+newman_collection() {
+  local net=$1 base=$2 pw color=off out rc=0
   pw=$(env_value IEMS_DEMO_ADMIN_PASSWORD)
   [ -n "$pw" ] || die "$E_FAIL" "IEMS_DEMO_ADMIN_PASSWORD missing in demo/.env"
   if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then color=on; fi
@@ -1089,8 +1091,8 @@ act_newman() {
   # command line) and becomes a Postman environment file in the container's own /tmp. The JSON
   # report goes to a tmpfs in the container; only its run.stats comes back, on one marked line.
   # shellcheck disable=SC2016  # $ADMIN_PW and friends expand inside the container
-  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS MARK=$NEWMAN_STATS_MARK docker run --rm \
-    -e ADMIN_PW -e FOLDERS -e MARK --network "$net" --tmpfs /newman-report:rw,mode=1777 \
+  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS MARK=$NEWMAN_STATS_MARK BASE_URL=$base docker run --rm \
+    -e ADMIN_PW -e FOLDERS -e MARK -e BASE_URL --network "$net" --tmpfs /newman-report:rw,mode=1777 \
     -v "$POSTMAN_DIR:/etc/newman:ro" --entrypoint sh "$(image_for newman)" -c '
       set -e
       umask 077
@@ -1103,7 +1105,7 @@ act_newman() {
       unset IFS
       rc=0
       newman run iems-api-collection.json --environment /tmp/env.json \
-        --env-var baseUrl=http://iems:8080 "$@" --color "$color" \
+        --env-var "baseUrl=$BASE_URL" "$@" --color "$color" \
         --reporters cli,json --reporter-cli-no-console \
         --reporter-json-export /newman-report/run.json || rc=$?
       if [ -s /newman-report/run.json ]; then
@@ -1111,17 +1113,29 @@ act_newman() {
       fi
       exit "$rc"
     ' sh "$color" 2>&1) || rc=$?
-  printf '%s\n' "$out" | grep -vF "$NEWMAN_STATS_MARK" | mask_jwts || true
+  NEWMAN_RC=$rc
+  NEWMAN_OUT=$(printf '%s\n' "$out" | grep -vF "$NEWMAN_STATS_MARK" | mask_jwts || true)
+  NEWMAN_STATS=$(printf '%s\n' "$out" | sed -n "s/^$NEWMAN_STATS_MARK//p" | tail -n 1)
+  NEWMAN_REQ=$(newman_stat "$NEWMAN_STATS" requests)
+  NEWMAN_ASRT=$(newman_stat "$NEWMAN_STATS" assertions)
+}
 
-  local stats req asrt
-  stats=$(printf '%s\n' "$out" | sed -n "s/^$NEWMAN_STATS_MARK//p" | tail -n 1)
-  req=$(newman_stat "$stats" requests)
-  asrt=$(newman_stat "$stats" assertions)
-  if [ -n "${DEMO_NEWMAN_STATS:-}" ] && [ -n "$stats" ]; then printf '%s\n' "$stats" > "$DEMO_NEWMAN_STATS"; fi
+act_newman() {
+  local net
+  net=$(docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter label=com.docker.compose.network=app --format '{{.Name}}' | head -n 1)
+  [ -n "$net" ] || die "$E_NOTUP" "the demo's app network is missing: ./demo.sh up"
+  info "postman/iems-api-collection.json with $(image_for newman), on network $net (baseUrl http://iems:8080)"
+  info "folders: $(printf '%s' "$NEWMAN_FOLDERS" | sed 's/|/, /g')"
+  warn "Notifications folder skipped: it needs a notification row seeded into the IEMS database (postman/README.md)"
+
+  newman_collection "$net" http://iems:8080
+  printf '%s\n' "$NEWMAN_OUT"
+  if [ -n "${DEMO_NEWMAN_STATS:-}" ] && [ -n "$NEWMAN_STATS" ]; then printf '%s\n' "$NEWMAN_STATS" > "$DEMO_NEWMAN_STATS"; fi
   say ""
-  say "  Requests: ${req:-?}; assertions: ${asrt:-?}. Notifications folder skipped: needs seeded data."
-  if [ "$rc" -ne 0 ]; then err "newman exited with $rc"; return 1; fi
-  if [ -z "$req" ] || [ -z "$asrt" ]; then err "Newman's JSON report had no run.stats"; return 1; fi
+  say "  Requests: ${NEWMAN_REQ:-?}; assertions: ${NEWMAN_ASRT:-?}. Notifications folder skipped: needs seeded data."
+  if [ "$NEWMAN_RC" -ne 0 ]; then err "newman exited with $NEWMAN_RC"; return 1; fi
+  if [ -z "$NEWMAN_REQ" ] || [ -z "$NEWMAN_ASRT" ]; then err "Newman's JSON report had no run.stats"; return 1; fi
 }
 
 # Act 3: the DCG CLI image, offline. Lint + compatibility for every contract (PASS), then the

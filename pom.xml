@@ -61,11 +61,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.ideas.contracts</groupId>
-            <artifactId>contract-validation-spring-boot-starter</artifactId>
-            <version>4.0.0-rc.1</version>
-        </dependency>
+        <!-- The DCG starter (runtime guard) is in profile dcg: mvn package -Pdcg. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
@@ -382,6 +378,7 @@
             <id>dcg-demo</id>
             <properties>
                 <dcg.contracts.dir>${project.basedir}/contracts</dcg.contracts.dir>
+                <dcg.api.contracts.dir>${project.basedir}/api-contracts</dcg.api.contracts.dir>
                 <dcg.reports.dir>${project.build.directory}/dcg</dcg.reports.dir>
                 <dcg.plugin.repository.url>file://${project.basedir}/.dcg/maven-repository</dcg.plugin.repository.url>
             </properties>
@@ -446,6 +443,170 @@
                                 <baseSchema>${dcg.contracts.dir}/iems.scholarship/v1.json</baseSchema>
                                 <candidateSchema>${dcg.contracts.dir}/iems.scholarship/candidate.json</candidateSchema>
                                 <reportFile>${dcg.reports.dir}/iems.scholarship.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>dcg-iems-scholarship-request</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.scholarship.request</contractId>
+                                <baseSchema>${dcg.api.contracts.dir}/iems.scholarship.request/v1.json</baseSchema>
+                                <candidateSchema>${dcg.api.contracts.dir}/iems.scholarship.request/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.scholarship.request.json</reportFile>
+                            </configuration>
+                        </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!--
+          IEMS built WITH DCG: mvn package -Pdcg. Without it IEMS builds and runs without any DCG code.
+          - the DCG starter (runtime guard on the APPLIED event, contract.validation.*) and the
+            classes that use it: src/dcg/java, tests in src/test-dcg/java;
+          - contract-maven-plugin: the event contracts (contracts/), the POST /api/scholarships
+            request contract (api-contracts/iems.scholarship.request) at validate, and the JSON
+            schema generated from ScholarshipDto (victools, process-classes) against its committed
+            base api-contracts/iems.scholarship.dto/v1.json. A failed check stops the build before
+            the jar is made. After an approved change to ScholarshipDto, refresh the base:
+              mvn -Pdcg -DskipTests process-classes
+              cp target/generated-contracts/ScholarshipDto.json api-contracts/iems.scholarship.dto/v1.json
+          The plugins come from the local Maven repository (DCG installed from .dcg-ref).
+        -->
+        <profile>
+            <id>dcg</id>
+            <properties>
+                <dcg.contracts.dir>${project.basedir}/contracts</dcg.contracts.dir>
+                <dcg.api.contracts.dir>${project.basedir}/api-contracts</dcg.api.contracts.dir>
+                <dcg.reports.dir>${project.build.directory}/dcg</dcg.reports.dir>
+                <dcg.dto.class>com.iems.model.dto.ScholarshipDto</dcg.dto.class>
+                <dcg.dto.candidate>${project.build.directory}/generated-contracts/ScholarshipDto.json</dcg.dto.candidate>
+            </properties>
+            <dependencies>
+                <dependency>
+                    <groupId>com.ideas.contracts</groupId>
+                    <artifactId>contract-validation-spring-boot-starter</artifactId>
+                    <version>4.0.0-rc.1</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.6.0</version>
+                        <executions>
+                            <execution>
+                                <id>dcg-sources</id>
+                                <phase>generate-sources</phase>
+                                <goals><goal>add-source</goal></goals>
+                                <configuration><sources><source>src/dcg/java</source></sources></configuration>
+                            </execution>
+                            <execution>
+                                <id>dcg-test-sources</id>
+                                <phase>generate-test-sources</phase>
+                                <goals><goal>add-test-source</goal></goals>
+                                <configuration><sources><source>src/test-dcg/java</source></sources></configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>com.github.victools</groupId>
+                        <artifactId>jsonschema-maven-plugin</artifactId>
+                        <version>4.38.0</version>
+                        <executions>
+                            <execution>
+                                <id>dcg-generate-dto-schema</id>
+                                <phase>process-classes</phase>
+                                <goals><goal>generate</goal></goals>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <classNames><className>${dcg.dto.class}</className></classNames>
+                            <schemaVersion>DRAFT_2020_12</schemaVersion>
+                            <schemaFilePath>${project.build.directory}/generated-contracts</schemaFilePath>
+                            <schemaFileName>{0}.json</schemaFileName>
+                            <modules>
+                                <module><name>Jackson</name></module>
+                                <module><name>JakartaValidation</name></module>
+                            </modules>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>com.ideas.contracts</groupId>
+                        <artifactId>contract-maven-plugin</artifactId>
+                        <version>4.0.0-rc.1</version>
+                        <configuration>
+                            <mode>BACKWARD</mode>
+                            <remoteReportingMode>DISABLED</remoteReportingMode>
+                        </configuration>
+                        <executions>
+                        <execution>
+                            <id>dcg-iems-accessibility</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.accessibility</contractId>
+                                <baseSchema>${dcg.contracts.dir}/iems.accessibility/v1.json</baseSchema>
+                                <candidateSchema>${dcg.contracts.dir}/iems.accessibility/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.accessibility.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>dcg-iems-enrollment</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.enrollment</contractId>
+                                <baseSchema>${dcg.contracts.dir}/iems.enrollment/v1.json</baseSchema>
+                                <candidateSchema>${dcg.contracts.dir}/iems.enrollment/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.enrollment.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>dcg-iems-notification</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.notification</contractId>
+                                <baseSchema>${dcg.contracts.dir}/iems.notification/v1.json</baseSchema>
+                                <candidateSchema>${dcg.contracts.dir}/iems.notification/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.notification.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>dcg-iems-scholarship</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.scholarship</contractId>
+                                <baseSchema>${dcg.contracts.dir}/iems.scholarship/v1.json</baseSchema>
+                                <candidateSchema>${dcg.contracts.dir}/iems.scholarship/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.scholarship.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>dcg-iems-scholarship-request</id>
+                            <phase>validate</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.scholarship.request</contractId>
+                                <baseSchema>${dcg.api.contracts.dir}/iems.scholarship.request/v1.json</baseSchema>
+                                <candidateSchema>${dcg.api.contracts.dir}/iems.scholarship.request/candidate.json</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.scholarship.request.json</reportFile>
+                            </configuration>
+                        </execution>
+                        <!-- Generated from the Java class: catches a rename made only in Java. -->
+                        <execution>
+                            <id>dcg-iems-scholarship-dto-generated</id>
+                            <phase>process-classes</phase>
+                            <goals><goal>check-compat</goal></goals>
+                            <configuration>
+                                <contractId>iems.scholarship.dto</contractId>
+                                <baseSchema>${dcg.api.contracts.dir}/iems.scholarship.dto/v1.json</baseSchema>
+                                <candidateSchema>${dcg.dto.candidate}</candidateSchema>
+                                <reportFile>${dcg.reports.dir}/iems.scholarship.dto.json</reportFile>
                             </configuration>
                         </execution>
                         </executions>
