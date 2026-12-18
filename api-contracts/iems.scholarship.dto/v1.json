@@ -1,0 +1,56 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "academicMeritScore" : {
+      "type" : "integer"
+    },
+    "amountApproved" : {
+      "type" : "number"
+    },
+    "amountRequested" : {
+      "type" : "number",
+      "exclusiveMinimum" : 0
+    },
+    "applicationDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "disbursementDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "financialNeedScore" : {
+      "type" : "integer"
+    },
+    "id" : {
+      "type" : "integer"
+    },
+    "justification" : {
+      "type" : "string"
+    },
+    "purpose" : {
+      "type" : "string"
+    },
+    "reviewComments" : {
+      "type" : "string"
+    },
+    "scholarshipName" : {
+      "type" : "string",
+      "minLength" : 1
+    },
+    "status" : {
+      "type" : "string",
+      "enum" : [ "PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "DISBURSED", "CANCELLED" ]
+    },
+    "studentId" : {
+      "type" : "integer"
+    },
+    "studentName" : {
+      "type" : "string"
+    },
+    "studentNumber" : {
+      "type" : "string"
+    }
+  }
+}

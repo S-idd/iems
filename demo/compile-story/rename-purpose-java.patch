@@ -1,0 +1,61 @@
+diff --git a/src/main/java/com/iems/model/dto/ScholarshipDto.java b/src/main/java/com/iems/model/dto/ScholarshipDto.java
+index 58f0d18..3a301bc 100644
+--- a/src/main/java/com/iems/model/dto/ScholarshipDto.java
++++ b/src/main/java/com/iems/model/dto/ScholarshipDto.java
+@@ -28,7 +28,7 @@ public class ScholarshipDto {
+     private BigDecimal amountApproved;
+     private LocalDate applicationDate;
+     private ScholarshipStatus status;
+-    private String purpose;
++    private String reason;
+     private String justification;
+     private Integer financialNeedScore;
+     private Integer academicMeritScore;
+@@ -108,12 +108,12 @@ public class ScholarshipDto {
+         this.status = status;
+     }
+ 
+-    public String getPurpose() {
+-        return purpose;
++    public String getReason() {
++        return reason;
+     }
+ 
+-    public void setPurpose(String purpose) {
+-        this.purpose = purpose;
++    public void setReason(String reason) {
++        this.reason = reason;
+     }
+ 
+     public String getJustification() {
+diff --git a/src/main/java/com/iems/service/ScholarshipService.java b/src/main/java/com/iems/service/ScholarshipService.java
+index 7f2542f..0fa90db 100644
+--- a/src/main/java/com/iems/service/ScholarshipService.java
++++ b/src/main/java/com/iems/service/ScholarshipService.java
+@@ -97,7 +97,7 @@ public class ScholarshipService {
+         scholarship.setScholarshipName(dto.getScholarshipName());
+         scholarship.setStudent(student);
+         scholarship.setAmountRequested(dto.getAmountRequested());
+-        scholarship.setPurpose(dto.getPurpose());
++        scholarship.setPurpose(dto.getReason());
+         scholarship.setJustification(dto.getJustification());
+         scholarship.setStatus(ScholarshipStatus.PENDING);
+         scholarship.setApplicationDate(LocalDate.now());
+@@ -136,7 +136,7 @@ public class ScholarshipService {
+ 
+         scholarship.setScholarshipName(dto.getScholarshipName());
+         scholarship.setAmountRequested(dto.getAmountRequested());
+-        scholarship.setPurpose(dto.getPurpose());
++        scholarship.setPurpose(dto.getReason());
+         scholarship.setJustification(dto.getJustification());
+ 
+         ScholarshipApplication updated = scholarshipRepository.save(scholarship);
+@@ -333,7 +333,7 @@ public class ScholarshipService {
+         dto.setAmountApproved(scholarship.getAmountApproved());
+         dto.setApplicationDate(scholarship.getApplicationDate());
+         dto.setStatus(scholarship.getStatus());
+-        dto.setPurpose(scholarship.getPurpose());
++        dto.setReason(scholarship.getPurpose());
+         dto.setJustification(scholarship.getJustification());
+         dto.setFinancialNeedScore(scholarship.getFinancialNeedScore());
+         dto.setAcademicMeritScore(scholarship.getAcademicMeritScore());

@@ -1,6 +1,5 @@
 package com.iems.service;
 
-import com.iems.dcg.validation.ScholarshipAppliedEventBoundary;
 import com.iems.exception.BadRequestException;
 import com.iems.exception.ResourceNotFoundException;
 import com.iems.kafka.model.ScholarshipEvent;
@@ -45,7 +44,7 @@ public class ScholarshipService {
     private EventPublisherService eventPublisher;
 
     @Autowired
-    private ScholarshipAppliedEventBoundary appliedEventBoundary;
+    private ScholarshipAppliedPublisher appliedEventBoundary;
 
     @Autowired
     private TaskProducer taskProducer;

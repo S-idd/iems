@@ -55,8 +55,10 @@ fi
 STARTER_DIR="$M2_REPO/com/ideas/contracts/contract-validation-spring-boot-starter/$STARTER_VERSION"
 STARTER_JAR="$STARTER_DIR/contract-validation-spring-boot-starter-$STARTER_VERSION.jar"
 MARKER="$STARTER_DIR/.iems-dcg-ref"
+# contract-maven-plugin too: mvn package -Pdcg runs it.
+PLUGIN_JAR="$M2_REPO/com/ideas/contracts/contract-maven-plugin/$STARTER_VERSION/contract-maven-plugin-$STARTER_VERSION.jar"
 
-if [ "$FORCE" -eq 0 ] && [ -f "$STARTER_JAR" ] && [ -f "$MARKER" ] \
+if [ "$FORCE" -eq 0 ] && [ -f "$STARTER_JAR" ] && [ -f "$PLUGIN_JAR" ] && [ -f "$MARKER" ] \
    && [ "$(tr -d '[:space:]' < "$MARKER")" = "$DCG_REF" ]; then
   echo "DCG starter $STARTER_VERSION already installed from $DCG_REF; nothing to do."
   exit 0
@@ -107,7 +109,7 @@ else
 fi
 
 echo "Building DCG starter at $DCG_REF in $BUILD_DIR ..."
-MVN_ARGS="-B -ntp -DskipTests install -pl contract-validation-spring-boot-starter -am"
+MVN_ARGS="-B -ntp -DskipTests install -pl contract-validation-spring-boot-starter,contract-maven-plugin -am"
 if [ "$M2_REPO" != "$HOME/.m2/repository" ]; then
   MVN_ARGS="$MVN_ARGS -Dmaven.repo.local=$M2_REPO"
 fi

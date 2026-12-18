@@ -15,9 +15,23 @@ env:
   MAVEN_MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2/
 
 jobs:
+  # IEMS builds and is tested both ways, so neither path rots:
+  #   without-dcg: plain `mvn` (no DCG starter, no plugin; the APPLIED event is not checked)
+  #   with-dcg:    `mvn -Pdcg` (starter + runtime guard, contract-maven-plugin; the published
+  #                image, the Dockerfile and ./demo.sh run use this one)
   build-and-test:
-    name: Build and Test
+    name: Build and Test (${{ matrix.build }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: without-dcg
+            profile: ""
+          - build: with-dcg
+            profile: "-Pdcg"
+    env:
+      MVN_PROFILE: ${{ matrix.profile }}
     
     services:
       postgres:
@@ -89,10 +103,10 @@ jobs:
           cd dcg && mvn -B -ntp -DskipTests \
             -Dmaven.wagon.http.retryHandler.count=5 \
             -Daether.connector.http.retryHandler.count=5 \
-            install -pl contract-validation-spring-boot-starter -am
+            install -pl contract-validation-spring-boot-starter,contract-maven-plugin -am
 
       - name: Validate Maven project
-        run: mvn validate
+        run: mvn validate $MVN_PROFILE
 
       # The legacy chain in db/migration does not apply to an empty database
       # (V2.1 indexes users.schools_id, V4 alters a table no earlier migration creates).
@@ -102,12 +116,12 @@ jobs:
         continue-on-error: false
 
       - name: Build with Maven
-        run: mvn clean install -DskipTests
+        run: mvn clean install -DskipTests $MVN_PROFILE
         env:
           MAVEN_OPTS: ${{ env.MAVEN_OPTS }}
 
       - name: Run unit tests
-        run: mvn test -Dspring.profiles.active=test
+        run: mvn test $MVN_PROFILE -Dspring.profiles.active=test
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/iemsdb_test
           SPRING_DATASOURCE_USERNAME: postgres
@@ -117,7 +131,7 @@ jobs:
           SPRING_DATA_REDIS_PORT: 6379
 
       - name: Run integration tests
-        run: mvn verify -DskipUnitTests -Dspring.profiles.active=test
+        run: mvn verify $MVN_PROFILE -DskipUnitTests -Dspring.profiles.active=test
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/iemsdb_test
           SPRING_DATASOURCE_USERNAME: postgres
@@ -127,14 +141,14 @@ jobs:
           SPRING_DATA_REDIS_PORT: 6379
 
       - name: Generate test coverage report
-        run: mvn jacoco:report
+        run: mvn jacoco:report $MVN_PROFILE
         continue-on-error: true
 
       - name: Upload test results
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: test-results
+          name: test-results-${{ matrix.build }}
           path: |
             **/target/surefire-reports/
             **/target/failsafe-reports/
@@ -144,24 +158,38 @@ jobs:
         uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: coverage-reports
+          name: coverage-reports-${{ matrix.build }}
           path: |
             **/target/site/jacoco/
           retention-days: 30
 
       - name: Check code style with Checkstyle
-        run: mvn checkstyle:check
+        run: mvn checkstyle:check $MVN_PROFILE
         continue-on-error: true
 
       - name: Package application
-        run: mvn package -DskipTests
+        run: mvn package -DskipTests $MVN_PROFILE
         env:
           MAVEN_OPTS: ${{ env.MAVEN_OPTS }}
+
+      # Spring Boot nests the libraries (BOOT-INF/lib/*.jar), so count the DCG jars and classes.
+      - name: The jar has DCG only when built with -Pdcg
+        run: |
+          jar=$(ls target/*SNAPSHOT.jar)
+          libs=$(jar tf "$jar" | grep -c '^BOOT-INF/lib/contract-' || true)
+          guard=$(jar tf "$jar" | grep -c '^BOOT-INF/classes/com/iems/dcg/validation/ScholarshipAppliedEventBoundary.class$' || true)
+          echo "$jar: $libs DCG jars, guard class: $guard"
+          jar tf "$jar" | grep '^BOOT-INF/lib/contract-' || true
+          if [ -n "$MVN_PROFILE" ]; then
+            [ "$libs" -eq 2 ] && [ "$guard" -eq 1 ]
+          else
+            [ "$libs" -eq 0 ] && [ "$guard" -eq 0 ]
+          fi
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: iems-application
+          name: iems-application-${{ matrix.build }}
           path: target/*.jar
           retention-days: 30
 

@@ -7,6 +7,9 @@
 #
 #   docker build --build-context dcg-m2=$HOME/.m2/repository/com/ideas -t iems:day01 .
 #
+# The image is built WITH DCG (mvn package -Pdcg): the starter's runtime guard is in the jar and
+# contract-maven-plugin checks contracts/ and api-contracts/ during the build. Install both
+# contract-validation-spring-boot-starter and contract-maven-plugin into that repository.
 # Without it this stage is empty and dependency resolution fails.
 FROM scratch AS dcg-m2
 
@@ -37,6 +40,11 @@ ARG MAVEN_MIRROR_URL=https://maven-central.storage-download.googleapis.com/maven
 COPY scripts/ci/write-maven-settings.sh /usr/local/bin/write-maven-settings.sh
 ENV MAVEN_SETTINGS=/opt/maven-settings.xml
 COPY pom.xml .
+# The dcg profile's contract checks run in step 1 as well (the plugin must resolve), so they need
+# the contracts. Step 1 has no real classes: the DTO schema is generated from the throwaway class
+# and the DTO check compares the committed base with itself. Step 2 runs every check for real.
+COPY contracts ./contracts
+COPY api-contracts ./api-contracts
 RUN set -eux; \
     sh /usr/local/bin/write-maven-settings.sh "$MAVEN_MIRROR_URL" "$MAVEN_SETTINGS"; \
     mkdir -p src/main/java/dcgresolve src/test/java/dcgresolve; \
@@ -52,6 +60,9 @@ RUN set -eux; \
         -Dmaven.wagon.http.retryHandler.requestSentEnabled=true \
         -Daether.connector.http.retryHandler.count=5 \
         -DskipTests \
+        -Pdcg \
+        -Ddcg.dto.class=dcgresolve.Resolve \
+        -Ddcg.dto.candidate=/app/api-contracts/iems.scholarship.dto/v1.json \
         package \
         && break; \
       if [ "$attempt" -eq 3 ]; then \
@@ -64,9 +75,9 @@ RUN set -eux; \
     done; \
     rm -rf src target
 
-# Step 2: copy the sources and package offline.
+# Step 2: copy the sources and package offline, with DCG (-Pdcg).
 COPY src ./src
-RUN mvn --batch-mode --offline --settings "$MAVEN_SETTINGS" -Dmaven.repo.local="$MAVEN_REPO" -DskipTests package
+RUN mvn --batch-mode --offline --settings "$MAVEN_SETTINGS" -Dmaven.repo.local="$MAVEN_REPO" -DskipTests -Pdcg package
 
 # =============================
 # Runtime stage

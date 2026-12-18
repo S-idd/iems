@@ -1,5 +1,6 @@
 package com.iems.dcg.validation;
 
+import com.iems.kafka.IemsEventJson;
 import com.ideas.contracts.starter.ContractPayloadValidator;
 import com.ideas.contracts.starter.ContractValidationProperties;
 import org.springframework.context.annotation.Bean;

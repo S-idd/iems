@@ -77,15 +77,14 @@ Usage: ./demo.sh <command> [options]
                      and its source commit (org.opencontainers.image.revision).
   run [--no-pause]   Presenter walkthrough: 6 acts with PASS / EXPECTED FAIL and a summary table.
                      Starts the stack first if needed. Pauses for Enter between acts on a terminal.
-  prepare [--build-local]
-                     Fetch everything ./demo.sh story needs (the pinned images, a Maven volume with
-                     DCG's plugin built from .dcg-ref); after this the story runs offline.
-                     --build-local also builds IEMS from this checkout (iems-story:local); use it
-                     with DEMO_STORY_IEMS_IMAGE=local ./demo.sh story.
-  story [1|2|3] [--no-pause]
-                     "DCG as an IEMS dependency" in 3 chapters: 1 IEMS on its own, 2 IEMS breaks
-                     without DCG, 3 IEMS protected by DCG (Maven plugin + starter). No number = all,
-                     pausing between chapters on a terminal. Own project iems-story; stop ./demo.sh down.
+  prepare            Fetch everything ./demo.sh story needs (the pinned images, a Maven volume with
+                     DCG's starter and plugin built from .dcg-ref and every plugin of the story's
+                     builds); after this the story runs offline.
+  story [--no-pause] The compile story, live from this checkout in a Maven container (no host Java):
+                     1 build + run WITHOUT DCG, 2 rename purpose -> reason (BUILD SUCCESS), 3 the real
+                     failure at run time, 4 build + run WITH DCG (-Pdcg), 5 the same rename fails the
+                     -Pdcg build. Pauses between steps on a terminal; ends with a summary table. The
+                     developer's edits are always reverted. Stop its app: ./demo.sh down.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
   check [--contract <id>]
@@ -103,8 +102,7 @@ URLs: IEMS $IEMS_URL   DCG $DCG_URL   (dcgaimodel has no host port)
 Images are pinned by digest in demo/images.env (re-pin: scripts/dev/update-images.sh). Override
 with env vars or demo/.env: IEMS_IMAGE, DCG_IMAGE, DCGAIMODEL_IMAGE, DCG_CLI_IMAGE, NEWMAN_IMAGE
 Other env: IEMS_HOST_PORT, DCG_HOST_PORT, DEMO_UP_TIMEOUT (s, default 180), NO_COLOR
-Story: IEMS is the pinned IEMS_IMAGE; DEMO_STORY_IEMS_IMAGE=local (a local build) or =<image>.
-Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE
+Story tool images (pinned): MAVEN_IMAGE, SQLITE_IMAGE (the story builds IEMS itself; no IEMS image)
 Exit codes: 0 ok, 1 error, 2 usage, 3 preflight, 4 pull, 5 not healthy in time, 6 check, 7 not running,
             8 stale stack (made with another demo/.env: ./demo.sh reset --yes)
 EOF
@@ -1071,16 +1069,18 @@ newman_stat() {
 }
 
 NEWMAN_FOLDERS='Authentication|Schools|Students|Scholarships|Accessibility Reports|Demo cleanup'
-act_newman() {
-  local net
-  net=$(docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-    --filter label=com.docker.compose.network=app --format '{{.Name}}' | head -n 1)
-  [ -n "$net" ] || die "$E_NOTUP" "the demo's app network is missing: ./demo.sh up"
-  info "postman/iems-api-collection.json with $(image_for newman), on network $net (baseUrl http://iems:8080)"
-  info "folders: $(printf '%s' "$NEWMAN_FOLDERS" | sed 's/|/, /g')"
-  warn "Notifications folder skipped: it needs a notification row seeded into the IEMS database (postman/README.md)"
 
-  local pw color=off out rc=0
+# newman_collection NETWORK BASE_URL: run postman/iems-api-collection.json (NEWMAN_FOLDERS) with
+# the Newman image on a Docker network. Sets NEWMAN_OUT (the CLI output with the stats line
+# removed, JWTs masked), NEWMAN_RC, NEWMAN_STATS (run.stats JSON), NEWMAN_REQ and NEWMAN_ASRT.
+# Used by `run` (act 2) and by the compile story.
+NEWMAN_OUT=''
+NEWMAN_RC=0
+NEWMAN_STATS=''
+NEWMAN_REQ=''
+NEWMAN_ASRT=''
+newman_collection() {
+  local net=$1 base=$2 pw color=off out rc=0
   pw=$(env_value IEMS_DEMO_ADMIN_PASSWORD)
   [ -n "$pw" ] || die "$E_FAIL" "IEMS_DEMO_ADMIN_PASSWORD missing in demo/.env"
   if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then color=on; fi
@@ -1089,8 +1089,8 @@ act_newman() {
   # command line) and becomes a Postman environment file in the container's own /tmp. The JSON
   # report goes to a tmpfs in the container; only its run.stats comes back, on one marked line.
   # shellcheck disable=SC2016  # $ADMIN_PW and friends expand inside the container
-  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS MARK=$NEWMAN_STATS_MARK docker run --rm \
-    -e ADMIN_PW -e FOLDERS -e MARK --network "$net" --tmpfs /newman-report:rw,mode=1777 \
+  out=$(ADMIN_PW=$pw FOLDERS=$NEWMAN_FOLDERS MARK=$NEWMAN_STATS_MARK BASE_URL=$base docker run --rm \
+    -e ADMIN_PW -e FOLDERS -e MARK -e BASE_URL --network "$net" --tmpfs /newman-report:rw,mode=1777 \
     -v "$POSTMAN_DIR:/etc/newman:ro" --entrypoint sh "$(image_for newman)" -c '
       set -e
       umask 077
@@ -1103,7 +1103,7 @@ act_newman() {
       unset IFS
       rc=0
       newman run iems-api-collection.json --environment /tmp/env.json \
-        --env-var baseUrl=http://iems:8080 "$@" --color "$color" \
+        --env-var "baseUrl=$BASE_URL" "$@" --color "$color" \
         --reporters cli,json --reporter-cli-no-console \
         --reporter-json-export /newman-report/run.json || rc=$?
       if [ -s /newman-report/run.json ]; then
@@ -1111,17 +1111,29 @@ act_newman() {
       fi
       exit "$rc"
     ' sh "$color" 2>&1) || rc=$?
-  printf '%s\n' "$out" | grep -vF "$NEWMAN_STATS_MARK" | mask_jwts || true
+  NEWMAN_RC=$rc
+  NEWMAN_OUT=$(printf '%s\n' "$out" | grep -vF "$NEWMAN_STATS_MARK" | mask_jwts || true)
+  NEWMAN_STATS=$(printf '%s\n' "$out" | sed -n "s/^$NEWMAN_STATS_MARK//p" | tail -n 1)
+  NEWMAN_REQ=$(newman_stat "$NEWMAN_STATS" requests)
+  NEWMAN_ASRT=$(newman_stat "$NEWMAN_STATS" assertions)
+}
 
-  local stats req asrt
-  stats=$(printf '%s\n' "$out" | sed -n "s/^$NEWMAN_STATS_MARK//p" | tail -n 1)
-  req=$(newman_stat "$stats" requests)
-  asrt=$(newman_stat "$stats" assertions)
-  if [ -n "${DEMO_NEWMAN_STATS:-}" ] && [ -n "$stats" ]; then printf '%s\n' "$stats" > "$DEMO_NEWMAN_STATS"; fi
+act_newman() {
+  local net
+  net=$(docker network ls --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter label=com.docker.compose.network=app --format '{{.Name}}' | head -n 1)
+  [ -n "$net" ] || die "$E_NOTUP" "the demo's app network is missing: ./demo.sh up"
+  info "postman/iems-api-collection.json with $(image_for newman), on network $net (baseUrl http://iems:8080)"
+  info "folders: $(printf '%s' "$NEWMAN_FOLDERS" | sed 's/|/, /g')"
+  warn "Notifications folder skipped: it needs a notification row seeded into the IEMS database (postman/README.md)"
+
+  newman_collection "$net" http://iems:8080
+  printf '%s\n' "$NEWMAN_OUT"
+  if [ -n "${DEMO_NEWMAN_STATS:-}" ] && [ -n "$NEWMAN_STATS" ]; then printf '%s\n' "$NEWMAN_STATS" > "$DEMO_NEWMAN_STATS"; fi
   say ""
-  say "  Requests: ${req:-?}; assertions: ${asrt:-?}. Notifications folder skipped: needs seeded data."
-  if [ "$rc" -ne 0 ]; then err "newman exited with $rc"; return 1; fi
-  if [ -z "$req" ] || [ -z "$asrt" ]; then err "Newman's JSON report had no run.stats"; return 1; fi
+  say "  Requests: ${NEWMAN_REQ:-?}; assertions: ${NEWMAN_ASRT:-?}. Notifications folder skipped: needs seeded data."
+  if [ "$NEWMAN_RC" -ne 0 ]; then err "newman exited with $NEWMAN_RC"; return 1; fi
+  if [ -z "$NEWMAN_REQ" ] || [ -z "$NEWMAN_ASRT" ]; then err "Newman's JSON report had no run.stats"; return 1; fi
 }
 
 # Act 3: the DCG CLI image, offline. Lint + compatibility for every contract (PASS), then the
@@ -1354,7 +1366,7 @@ cmd_creds() {
 cmd_down() {
   [ $# -eq 0 ] || die "$E_USAGE" "down takes no arguments"
   dc down --remove-orphans
-  sdc down --remove-orphans 2>/dev/null || true
+  story_down
   ok "stopped; data volumes kept (./demo.sh up to start again, ./demo.sh reset to delete data)"
 }
 
@@ -1377,9 +1389,8 @@ cmd_reset() {
     esac
   fi
   dc down -v --remove-orphans
-  sdc down -v --remove-orphans 2>/dev/null || true
-  rm -f "$STORY_STATE"
-  ok "removed containers, networks and volumes (projects iems-demo and $STORY_PROJECT); demo/.env and the Maven volume $STORY_M2_VOLUME kept"
+  story_reset
+  ok "removed containers, networks and volumes (project iems-demo and the story's); demo/.env and the Maven volume $STORY_M2_VOLUME kept"
 }
 
 # ---------------------------------------------------------------------------------------------

@@ -69,7 +69,7 @@ for name, path, expr in [
 add("Students", "Update student", "PUT", "/api/students/{{studentId}}", "admin", {"accommodationsNeeded": "Large print", "gpa": 3.7}, checks=["result.data.accommodationsNeeded === 'Large print'"])
 
 application = {"scholarshipName": "Access Fund", "studentId": "{{studentId}}", "amountRequested": 1000, "purpose": "Assistive equipment"}
-add("Scholarships", "Apply", "POST", "/api/scholarships", "student", application, checks=["result.status === 'PENDING'"], save=("scholarshipId", "result.id"))
+add("Scholarships", "Apply", "POST", "/api/scholarships", "student", application, checks=["result.status === 'PENDING'", "result.purpose === 'Assistive equipment'"], save=("scholarshipId", "result.id"))
 add("Scholarships", "Update pending", "PUT", "/api/scholarships/{{scholarshipId}}", "student", {**application, "amountRequested": 1200}, checks=["result.amountRequested === 1200"])
 for name, path, expr in [
     ("List paged", "?page=0&size=20", "Array.isArray(result.content)"),
