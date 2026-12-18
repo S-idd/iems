@@ -1,0 +1,13 @@
+# Approved schemas and the rules that check them belong to the owner.
+# With "Require review from Code Owners" on main, a PR that touches any of these paths cannot be
+# merged without @S-idd's approval (or the owner's own admin bypass).
+#
+# pom.xml is owned as a whole: CODEOWNERS cannot target one section, and the dcg profile (which
+# contracts are checked, against which approved version) lives there.
+# .github/ is owned so a PR cannot switch the checks off.
+
+/contracts/          @S-idd
+/api-contracts/      @S-idd
+/runtime-contracts/  @S-idd
+/pom.xml             @S-idd
+/.github/            @S-idd

@@ -15,6 +15,29 @@ env:
   MAVEN_MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2/
 
 jobs:
+  # An approved schema version (contracts/, api-contracts/, runtime-contracts/ <id>/v<N>.json) is
+  # never modified or deleted by a PR; a change is a new v<N+1>.json, approved by the owner
+  # (.github/CODEOWNERS). On a push there is no PR to compare, so the job only reports that.
+  approved-schemas-immutable:
+    name: Approved schemas are immutable
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: No approved schema version is modified or deleted
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request ($EVENT_NAME): nothing to compare."
+            exit 0
+          fi
+          sh scripts/ci/check-approved-schemas-immutable.sh "origin/$BASE_REF"
+
   # IEMS builds and is tested both ways, so neither path rots:
   #   without-dcg: plain `mvn` (no DCG starter, no plugin; the APPLIED event is not checked)
   #   with-dcg:    `mvn -Pdcg` (starter + runtime guard, contract-maven-plugin; the published

@@ -1,0 +1,54 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "accessToken" : {
+      "type" : "string"
+    },
+    "expiresIn" : {
+      "type" : "integer"
+    },
+    "refreshToken" : {
+      "type" : "string"
+    },
+    "tokenType" : {
+      "type" : "string"
+    },
+    "user" : {
+      "type" : "object",
+      "properties" : {
+        "active" : {
+          "type" : "boolean"
+        },
+        "email" : {
+          "type" : "string"
+        },
+        "firstName" : {
+          "type" : "string"
+        },
+        "id" : {
+          "type" : "integer"
+        },
+        "lastName" : {
+          "type" : "string"
+        },
+        "phone" : {
+          "type" : "string"
+        },
+        "role" : {
+          "type" : "string",
+          "enum" : [ "ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT", "SUPPORT" ]
+        },
+        "schoolId" : {
+          "type" : "integer"
+        },
+        "schoolName" : {
+          "type" : "string"
+        },
+        "username" : {
+          "type" : "string"
+        }
+      }
+    }
+  }
+}

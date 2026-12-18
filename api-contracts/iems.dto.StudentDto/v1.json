@@ -1,0 +1,69 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "accommodationsNeeded" : {
+      "type" : "string"
+    },
+    "assistiveTechnology" : {
+      "type" : "string"
+    },
+    "currentYear" : {
+      "type" : "integer"
+    },
+    "dateOfBirth" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "disabilities" : {
+      "type" : "array",
+      "items" : {
+        "type" : "string",
+        "enum" : [ "VISUAL", "HEARING", "PHYSICAL", "COGNITIVE", "SPEECH", "MENTAL_HEALTH", "AUTISM", "MULTIPLE", "OTHER" ]
+      }
+    },
+    "email" : {
+      "type" : "string"
+    },
+    "emergencyContactName" : {
+      "type" : "string"
+    },
+    "emergencyContactPhone" : {
+      "type" : "string"
+    },
+    "enrollmentDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "firstName" : {
+      "type" : "string"
+    },
+    "gender" : {
+      "type" : "string"
+    },
+    "gpa" : {
+      "type" : "number"
+    },
+    "hasDisability" : {
+      "type" : "boolean"
+    },
+    "id" : {
+      "type" : "integer"
+    },
+    "lastName" : {
+      "type" : "string"
+    },
+    "major" : {
+      "type" : "string"
+    },
+    "studentNumber" : {
+      "type" : "string"
+    },
+    "userId" : {
+      "type" : "integer"
+    },
+    "username" : {
+      "type" : "string"
+    }
+  }
+}

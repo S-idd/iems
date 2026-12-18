@@ -1,0 +1,65 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "actionTaken" : {
+      "type" : "string"
+    },
+    "description" : {
+      "type" : "string",
+      "minLength" : 1
+    },
+    "followUpDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "followUpRequired" : {
+      "type" : "boolean"
+    },
+    "id" : {
+      "type" : "integer"
+    },
+    "incidentDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "location" : {
+      "type" : "string"
+    },
+    "relatedDisability" : {
+      "type" : "string",
+      "enum" : [ "VISUAL", "HEARING", "PHYSICAL", "COGNITIVE", "SPEECH", "MENTAL_HEALTH", "AUTISM", "MULTIPLE", "OTHER" ]
+    },
+    "reportDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "resolved" : {
+      "type" : "boolean"
+    },
+    "resolvedDate" : {
+      "type" : "string",
+      "format" : "date"
+    },
+    "schoolId" : {
+      "type" : "integer"
+    },
+    "schoolName" : {
+      "type" : "string"
+    },
+    "severity" : {
+      "type" : "string"
+    },
+    "studentId" : {
+      "type" : "integer"
+    },
+    "studentName" : {
+      "type" : "string"
+    },
+    "title" : {
+      "type" : "string",
+      "minLength" : 1
+    }
+  },
+  "required" : [ "description", "schoolId", "studentId", "title" ]
+}

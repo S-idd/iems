@@ -1,0 +1,38 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "type" : "object",
+  "properties" : {
+    "email" : {
+      "type" : "string",
+      "minLength" : 1,
+      "format" : "email"
+    },
+    "firstName" : {
+      "type" : "string"
+    },
+    "lastName" : {
+      "type" : "string"
+    },
+    "password" : {
+      "type" : "string",
+      "minLength" : 6,
+      "maxLength" : 100
+    },
+    "phone" : {
+      "type" : "string"
+    },
+    "role" : {
+      "type" : "string",
+      "enum" : [ "ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT", "SUPPORT" ]
+    },
+    "schoolId" : {
+      "type" : "integer"
+    },
+    "username" : {
+      "type" : "string",
+      "minLength" : 3,
+      "maxLength" : 50
+    }
+  },
+  "required" : [ "email", "password", "role", "username" ]
+}

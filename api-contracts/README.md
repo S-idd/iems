@@ -15,7 +15,56 @@ generated schema also covers response-only fields (`id`, `status`, `studentName`
 intended: a client reads those fields, and removing or renaming one breaks that client just as
 surely as a request field.
 
-After an approved change to `ScholarshipDto`, refresh the base:
+## Every API class has an approved schema
+
+Each class that crosses the REST API (a `@RequestBody` or what a controller returns) has an
+approved JSON Schema, generated from the Java class by victools 4.38.0 (Jackson module, Jakarta
+validation module with `NOT_NULLABLE_FIELD_IS_REQUIRED` and `INCLUDE_PATTERN_EXPRESSIONS`, so
+`@NotNull`/`@NotBlank` become `required`):
+
+| Folder | Class | Used by |
+|---|---|---|
+| `iems.scholarship.dto/` | `ScholarshipDto` | `/api/scholarships` request + response |
+| `iems.dto.StudentDto/` | `StudentDto` | `/api/students` request + response |
+| `iems.dto.SchoolDto/` | `SchoolDto` | `/api/schools` request + response |
+| `iems.dto.SchoolResponseDTO/` | `SchoolResponseDTO` | `/api/schools/city|state|district|search|code` responses |
+| `iems.dto.AccessibilityReportDto/` | `AccessibilityReportDto` | `/api/accessibility` request + response |
+| `iems.dto.AuthRequest/` | `AuthRequest` | `POST /api/auth/login` request |
+| `iems.dto.AuthResponse/` | `AuthResponse` | `/api/auth/login`, `/refresh-token` responses |
+| `iems.dto.RegisterRequest/` | `RegisterRequest` | `POST /api/auth/register` request |
+| `iems.dto.UserDto/` | `UserDto` | `POST /api/auth/register` response (and inside `AuthResponse`) |
+| `iems.dto.NotificationDto/` | `NotificationDto` (record) | `/api/notifications` responses |
+
+Not schema contracts: the generic envelope `ApiResponse<T>` (its `data` is the DTO above),
+Spring's `Page<T>`, `Map<String, Object>` statistics, scalars, and the DCG webhook's raw
+`JsonNode`. `PageResponse` and `SchoolRequestDTO` are not used by any controller.
+`src/test/java/com/iems/contracts/ApiContractCoverageTest.java` fails the build when a class
+crosses the API without an approved schema (for example a new DTO, or an entity returned
+directly).
+
+Today the `-Pdcg` build checks `ScholarshipDto` against `iems.scholarship.dto/v1.json`; the checks of
+all ten classes against the approved versions on `main` come in a follow-up PR (an approved schema
+has to be on `main` before CI can check against it).
+
+## Approved versions are immutable
+
+`<folder>/v<N>.json` is an approved version. Once it is on `main` it is never modified, renamed or
+deleted: the CI job "Approved schemas are immutable"
+(`scripts/ci/check-approved-schemas-immutable.sh`) fails such a PR. An approved change to a
+contract is a **new** file `v<N+1>.json`, and everything in `api-contracts/`, `contracts/`,
+`runtime-contracts/`, `pom.xml` and `.github/` needs the owner's review (`.github/CODEOWNERS`).
+`candidate.json` (a proposed version) and `metadata.yaml` may change.
+
+`iems.scholarship.dto/v2.json` only adds `required: [amountRequested, scholarshipName, studentId]`
+to v1: the `@NotBlank`/`@NotNull` rules that `@Valid` already enforced on `POST`/`PUT
+/api/scholarships` (a request without them was already rejected with HTTP 400). v1 was generated
+without the validation option, so it did not record them. v2 is not an API change.
+
+## Adding or changing an approved schema
 
     mvn -Pdcg -DskipTests process-classes
-    cp target/generated-contracts/ScholarshipDto.json api-contracts/iems.scholarship.dto/v1.json
+    cp target/generated-contracts/<Class>.json api-contracts/<folder>/v<N+1>.json
+
+Open a PR with only the new schema file; the owner approves it. The check that uses it
+(`pom.xml`, dcg profile) moves to the new version in a later PR, because CI reads approved
+schemas from `main`, not from the PR branch.
