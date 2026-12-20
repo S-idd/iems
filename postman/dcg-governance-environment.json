@@ -60,6 +60,16 @@
       "key": "phase22_disagreement_run_id",
       "value": "",
       "enabled": true
+    },
+    {
+      "key": "step8_pass_run_id",
+      "value": "",
+      "enabled": true
+    },
+    {
+      "key": "step8_fail_run_id",
+      "value": "",
+      "enabled": true
     }
   ],
   "_postman_variable_scope": "environment"

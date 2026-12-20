@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "IEMS DCG Governance Service Demo",
-    "description": "Separate DCG registry/check/dashboard demo. Run setup only against a fresh, isolated service with contracts.validation.strict-mode=false. Run verification against a populated service before and after restart. No reset request is included.",
+    "description": "Separate DCG registry/check/dashboard demo. For docs/manual-demo.md step 8 (Docker) use only the first folder. Run setup only against a fresh, isolated service with contracts.validation.strict-mode=false. Run verification against a populated service before and after restart. No reset request is included.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -45,6 +45,10 @@
       "value": "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"enrollmentId\":{\"type\":\"integer\"},\"studentId\":{\"type\":\"string\"},\"studentName\":{\"type\":\"string\"},\"courseId\":{\"type\":\"integer\"},\"courseCode\":{\"type\":\"string\"},\"courseName\":{\"type\":\"string\"},\"eventType\":{\"type\":\"string\"},\"timestamp\":{\"type\":\"string\"}},\"required\":[]}"
     },
     {
+      "key": "schema_enrollment_v3_breaking",
+      "value": "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"enrollmentId\":{\"type\":\"integer\"},\"studentId\":{\"type\":\"string\"},\"studentName\":{\"type\":\"string\"},\"courseId\":{\"type\":\"integer\"},\"courseCode\":{\"type\":\"string\"},\"eventType\":{\"type\":\"string\"},\"timestamp\":{\"type\":\"string\"}},\"required\":[]}"
+    },
+    {
       "key": "compatible_run_id",
       "value": ""
     },
@@ -54,6 +58,459 @@
     }
   ],
   "item": [
+    {
+      "name": "Manual demo step 8 (Docker, review mode) \u2014 PASS scholarship v1\u2192v2, FAIL enrollment v1\u2192v2",
+      "description": "docs/manual-demo.md step 8. DCG decides PASS/FAIL; the AI advisory is advisory only.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/actuator/health",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publish compatible scholarship v2 (skip if v2 already exists)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/contracts/iems.scholarship/versions",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "contracts",
+                "iems.scholarship",
+                "versions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":\"v2\",\"schema\":{{schema_scholarship_v2}}}"
+            },
+            "description": "v1 plus an optional field `sourceSystem`: compatible. Accepted in strict and review mode. HTTP 400 \"must be greater than ... v2\" = already published; skip."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"v2 published\", () => pm.expect(pm.response.json().version).to.eql(\"v2\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PASS: submit iems.scholarship v1\u2192v2 check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contractId\":\"iems.scholarship\",\"baseVersion\":\"v1\",\"candidateVersion\":\"v2\",\"mode\":\"BACKWARD\",\"commitSha\":\"manual-demo-step8-pass\",\"triggeredBy\":\"postman-manual-demo\"}"
+            },
+            "description": "Compatible change: DCG PASS, AI SAFE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"queued\", () => { pm.expect(j.status).to.eql(\"QUEUED\"); pm.expect(j.runId).to.be.a(\"string\").and.not.empty; });",
+                  "pm.environment.set(\"step8_pass_run_id\", j.runId); pm.environment.set(\"step8_pass_poll\", 0); pm.environment.set(\"step8_pass_adv_poll\", 0);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PASS: deterministic result (expect PASS; click again while QUEUED)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks/{{step8_pass_run_id}}",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks",
+                "{{step8_pass_run_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"same run\", () => pm.expect(j.runId).to.eql(pm.environment.get(\"step8_pass_run_id\")));",
+                  "if (j.status === \"QUEUED\" || j.status === \"RUNNING\") { const n=Number(pm.environment.get(\"step8_pass_poll\") || 0)+1; pm.environment.set(\"step8_pass_poll\", n); pm.test(\"retries bounded to 30\", () => pm.expect(n).to.be.below(31)); if (n<31) pm.execution.setNextRequest(pm.info.requestName); } else { pm.test(\"DCG decided PASS\", () => pm.expect(j.status).to.eql(\"PASS\")); pm.test(\"no breaking changes\", () => pm.expect(j.breakingChanges).to.eql([])); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PASS: AI advisory (expect SAFE, AGREES; click again on 204)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks/{{step8_pass_run_id}}/advisory",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks",
+                "{{step8_pass_run_id}}",
+                "advisory"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 204) { const n=Number(pm.environment.get(\"step8_pass_adv_poll\") || 0)+1; pm.environment.set(\"step8_pass_adv_poll\", n); pm.test(\"retries bounded to 30\", () => pm.expect(n).to.be.below(31)); if (n<31) pm.execution.setNextRequest(pm.info.requestName); } else { ",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"advisory only, linked to the run\", () => { pm.expect(j.runId).to.eql(pm.environment.get(\"step8_pass_run_id\")); pm.expect(j.advisoryOnly).to.eql(true); pm.expect(j.status).to.eql(\"AVAILABLE\"); pm.expect(j.testOnlyAdapter).to.eql(false); });",
+                  "pm.test(\"AI predicts SAFE and agrees with DCG\", () => { pm.expect(j.predictionLabel).to.eql(\"SAFE\"); pm.expect(j.agreement).to.eql(\"AGREES\"); });",
+                  "pm.test(\"three seeds 20260826/27/28\", () => pm.expect(j.seedPredictions.map(s => String(s.seed)).sort()).to.eql([\"20260826\", \"20260827\", \"20260828\"]));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Propose breaking enrollment v2 (review mode)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/contracts/iems.enrollment/versions",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "contracts",
+                "iems.enrollment",
+                "versions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":\"v2\",\"schema\":{{schema_enrollment_v2}}}"
+            },
+            "description": "studentId integer -> string: breaking. Needs dcg started with demo/compose.review-mode.yaml (strict mode off). HTTP 400 \"must be greater than ... v2\" = already proposed in this volume; skip. HTTP 422 COMPATIBILITY_FAILED = strict mode is on (override missing)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"v2 stored as a proposal\", () => pm.expect(pm.response.json().version).to.eql(\"v2\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "FAIL: submit iems.enrollment v1\u2192v2 check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contractId\":\"iems.enrollment\",\"baseVersion\":\"v1\",\"candidateVersion\":\"v2\",\"mode\":\"BACKWARD\",\"commitSha\":\"manual-demo-step8-fail\",\"triggeredBy\":\"postman-manual-demo\"}"
+            },
+            "description": "Breaking change: DCG FAIL, AI BREAKING."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"queued\", () => { pm.expect(j.status).to.eql(\"QUEUED\"); pm.expect(j.runId).to.be.a(\"string\").and.not.empty; });",
+                  "pm.environment.set(\"step8_fail_run_id\", j.runId); pm.environment.set(\"step8_fail_poll\", 0); pm.environment.set(\"step8_fail_adv_poll\", 0);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "FAIL: deterministic result (expect FAIL; click again while QUEUED)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks/{{step8_fail_run_id}}",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks",
+                "{{step8_fail_run_id}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"same run\", () => pm.expect(j.runId).to.eql(pm.environment.get(\"step8_fail_run_id\")));",
+                  "if (j.status === \"QUEUED\" || j.status === \"RUNNING\") { const n=Number(pm.environment.get(\"step8_fail_poll\") || 0)+1; pm.environment.set(\"step8_fail_poll\", n); pm.test(\"retries bounded to 30\", () => pm.expect(n).to.be.below(31)); if (n<31) pm.execution.setNextRequest(pm.info.requestName); } else { pm.test(\"DCG decided FAIL\", () => pm.expect(j.status).to.eql(\"FAIL\")); pm.test(\"studentId integer -> string\", () => pm.expect(j.breakingChanges).to.include(\"Field type changed: studentId (integer -> string)\")); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "FAIL: AI advisory (expect BREAKING, AGREES; click again on 204)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/checks/{{step8_fail_run_id}}/advisory",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "checks",
+                "{{step8_fail_run_id}}",
+                "advisory"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 204) { const n=Number(pm.environment.get(\"step8_fail_adv_poll\") || 0)+1; pm.environment.set(\"step8_fail_adv_poll\", n); pm.test(\"retries bounded to 30\", () => pm.expect(n).to.be.below(31)); if (n<31) pm.execution.setNextRequest(pm.info.requestName); } else { ",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"advisory only, linked to the run\", () => { pm.expect(j.runId).to.eql(pm.environment.get(\"step8_fail_run_id\")); pm.expect(j.advisoryOnly).to.eql(true); pm.expect(j.status).to.eql(\"AVAILABLE\"); pm.expect(j.testOnlyAdapter).to.eql(false); });",
+                  "pm.test(\"AI predicts BREAKING and agrees with DCG\", () => { pm.expect(j.predictionLabel).to.eql(\"BREAKING\"); pm.expect(j.agreement).to.eql(\"AGREES\"); });",
+                  "pm.test(\"three seeds 20260826/27/28\", () => pm.expect(j.seedPredictions.map(s => String(s.seed)).sort()).to.eql([\"20260826\", \"20260827\", \"20260828\"]));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Manual demo step 8c (Docker, strict mode) \u2014 breaking enrollment v3 is rejected",
+      "description": "Run after restarting dcg without demo/compose.review-mode.yaml.",
+      "item": [
+        {
+          "name": "Strict mode: propose breaking enrollment v3 (expect 422, not stored)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/contracts/iems.enrollment/versions",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "contracts",
+                "iems.enrollment",
+                "versions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":\"v3\",\"schema\":{{schema_enrollment_v3_breaking}}}"
+            },
+            "description": "v3 = enrollment v2 without courseName. Strict mode compares with the latest version (v2), so the change must break against v2. HTTP 201 = the review-mode override is still active."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "const j=pm.response.json();",
+                  "pm.test(\"rejected by strict mode\", () => { pm.expect(j.code).to.eql(\"COMPATIBILITY_FAILED\"); pm.expect(j.message).to.include(\"Field removed: courseName\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enrollment versions (v3 absent)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{dcg_base_url}}/contracts/iems.enrollment/versions",
+              "host": [
+                "{{dcg_base_url}}"
+              ],
+              "path": [
+                "contracts",
+                "iems.enrollment",
+                "versions"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"v3 not stored\", () => pm.expect(pm.response.json()).to.not.include(\"v3\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
     {
       "name": "Register and check (fresh isolated service only)",
       "item": [
@@ -1389,11 +1846,11 @@
       ]
     },
     {
-      "name": "Phase 2.2 \u2014 real service AI advisory",
-      "description": "Run against isolated V13 history and IEMS v1/v2/v3 fixtures with the real Rust model. Poll endpoints after completion; run restart folder after restarting Java against the same history.",
+      "name": "Phase 2.2 native package \u2014 real AI advisory (PASS enrollment v1\u2192v2, FAIL enrollment v1\u2192v3)",
+      "description": "Native-package runbook only (docs/phase2-ai-advisory-demo.md): enrollment v2 = scripts/dcg/fixtures/compatible.json, v3 = breaking.json. For the Docker manual demo use the \"Manual demo step 8\" folder. Run against isolated V13 history and IEMS v1/v2/v3 fixtures with the real Rust model. Poll endpoints after completion; run restart folder after restarting Java against the same history.",
       "item": [
         {
-          "name": "Submit compatible service check",
+          "name": "PASS: submit enrollment v1\u2192v2 check",
           "request": {
             "method": "POST",
             "header": [
@@ -1436,7 +1893,7 @@
           ]
         },
         {
-          "name": "Poll compatible deterministic result",
+          "name": "PASS: deterministic result (expect PASS)",
           "request": {
             "method": "GET",
             "header": [
@@ -1471,7 +1928,7 @@
           ]
         },
         {
-          "name": "Retrieve compatible advisory",
+          "name": "PASS: AI advisory (expect SAFE, AGREES)",
           "request": {
             "method": "GET",
             "header": [
@@ -1508,7 +1965,7 @@
           ]
         },
         {
-          "name": "Retrieve compatible logs",
+          "name": "PASS: logs",
           "request": {
             "method": "GET",
             "header": [
@@ -1544,7 +2001,7 @@
           ]
         },
         {
-          "name": "Submit breaking service check",
+          "name": "FAIL: submit enrollment v1\u2192v3 check",
           "request": {
             "method": "POST",
             "header": [
@@ -1587,7 +2044,7 @@
           ]
         },
         {
-          "name": "Poll breaking deterministic result",
+          "name": "FAIL: deterministic result (expect FAIL)",
           "request": {
             "method": "GET",
             "header": [
@@ -1622,7 +2079,7 @@
           ]
         },
         {
-          "name": "Retrieve breaking advisory",
+          "name": "FAIL: AI advisory (expect BREAKING, AGREES)",
           "request": {
             "method": "GET",
             "header": [
@@ -1659,7 +2116,7 @@
           ]
         },
         {
-          "name": "Retrieve breaking logs",
+          "name": "FAIL: logs",
           "request": {
             "method": "GET",
             "header": [
@@ -1697,11 +2154,11 @@
       ]
     },
     {
-      "name": "Phase 2.2 \u2014 verify after service restart",
-      "description": "Run after Java restarts against the same isolated SQLite file. Run IDs remain in Postman environment.",
+      "name": "Phase 2.2 native package \u2014 verify PASS and FAIL runs after service restart",
+      "description": "Native-package runbook only (docs/phase2-ai-advisory-demo.md): enrollment v2 = scripts/dcg/fixtures/compatible.json, v3 = breaking.json. For the Docker manual demo use the \"Manual demo step 8\" folder. Run after Java restarts against the same isolated SQLite file. Run IDs remain in Postman environment.",
       "item": [
         {
-          "name": "Poll compatible deterministic result",
+          "name": "PASS: deterministic result (expect PASS)",
           "request": {
             "method": "GET",
             "header": [
@@ -1736,7 +2193,7 @@
           ]
         },
         {
-          "name": "Retrieve compatible advisory",
+          "name": "PASS: AI advisory (expect SAFE, AGREES)",
           "request": {
             "method": "GET",
             "header": [
@@ -1773,7 +2230,7 @@
           ]
         },
         {
-          "name": "Poll breaking deterministic result",
+          "name": "FAIL: deterministic result (expect FAIL)",
           "request": {
             "method": "GET",
             "header": [
@@ -1808,7 +2265,7 @@
           ]
         },
         {
-          "name": "Retrieve breaking advisory",
+          "name": "FAIL: AI advisory (expect BREAKING, AGREES)",
           "request": {
             "method": "GET",
             "header": [
@@ -1847,8 +2304,8 @@
       ]
     },
     {
-      "name": "Phase 2.2 \u2014 isolated failure scenarios",
-      "description": "Run each four-request group only after configuring the specified unavailable endpoint or phase2-rehearsal test-only adapter. Use distinct commitSha values to avoid webhook deduplication. These are not real model predictions.",
+      "name": "Phase 2.2 native package \u2014 isolated failure scenarios",
+      "description": "Native-package runbook only (docs/phase2-ai-advisory-demo.md): enrollment v2 = scripts/dcg/fixtures/compatible.json, v3 = breaking.json. For the Docker manual demo use the \"Manual demo step 8\" folder. Run each four-request group only after configuring the specified unavailable endpoint or phase2-rehearsal test-only adapter. Use distinct commitSha values to avoid webhook deduplication. These are not real model predictions.",
       "item": [
         {
           "name": "Submit unavailable-compatible service check",
@@ -2608,8 +3065,8 @@
       ]
     },
     {
-      "name": "Phase 2.2 \u2014 verify existing fault runs",
-      "description": "Read-only verification after the isolated fault rehearsal. Supply run IDs from private evidence in the environment; this folder does not submit checks or need a model process.",
+      "name": "Phase 2.2 native package \u2014 verify existing fault runs",
+      "description": "Native-package runbook only (docs/phase2-ai-advisory-demo.md): enrollment v2 = scripts/dcg/fixtures/compatible.json, v3 = breaking.json. For the Docker manual demo use the \"Manual demo step 8\" folder. Read-only verification after the isolated fault rehearsal. Supply run IDs from private evidence in the environment; this folder does not submit checks or need a model process.",
       "item": [
         {
           "name": "Poll unavailable-compatible deterministic result",
