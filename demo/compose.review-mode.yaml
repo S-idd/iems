@@ -1,0 +1,19 @@
+# Review mode for docs/manual-demo.md step 8 ONLY. Layer it on top of demo/compose.yaml:
+#
+#   docker compose -f demo/compose.yaml -f demo/compose.review-mode.yaml \
+#     --env-file demo/images.env --env-file demo/.env up -d --wait dcg dcgaimodel
+#
+# By default DCG runs in strict mode (contracts.validation.strict-mode=true): POST
+# /contracts/{id}/versions rejects a breaking version with HTTP 422 and never stores it. That is
+# the right setting for a real registry, but it means no FAIL check run can ever exist, so the AI
+# Advisory section is never shown for a breaking change.
+#
+# This override turns strict mode off for dcg only, so a breaking version is stored as a PROPOSAL.
+# A check of v1 -> that proposal then FAILs (DCG stays authoritative) and the advisory model sees
+# it. Nothing else changes. Drop this file (plain demo/compose.yaml) to return to strict mode.
+# A stored proposal becomes the contract's latest version (strict mode then compares new versions
+# with it), so this is for the demo only; `docker compose -p iems-demo down -v` resets the volumes.
+services:
+  dcg:
+    environment:
+      CONTRACTS_VALIDATION_STRICT_MODE: "false"

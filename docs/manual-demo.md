@@ -337,26 +337,120 @@ git switch main
 git branch -D cheat-demo
 ```
 
-## Step 8 (optional): DCG service + AI model in Docker, one check by hand
+## Step 8 (optional): DCG's web UI, one PASS and one FAIL check, each with the AI's advice
 
-Needs `demo/.env` (DCG credentials; created once on this machine). Starts only DCG (8090) and the
-advisory AI model (no host port), not the Dockerized IEMS (the jar from step 4 keeps 8080).
+DCG (8090) and the advisory AI model (no host port) in Docker; not the Dockerized IEMS (the jar
+from step 4 keeps 8080). DCG decides PASS/FAIL; the AI only advises and its answer is shown next
+to DCG's.
+
+**Why "review mode" here, and only here.** DCG's default is strict mode: it refuses to register a
+breaking version (HTTP 422), so no FAIL check exists for the AI to look at.
+`demo/compose.review-mode.yaml` turns strict mode off for DCG only so the breaking version is
+stored as a proposal; it then also becomes the latest registered version, so it is not for real use.
+
+### Before the demo (once per machine; needs Docker Desktop, or Docker in WSL2)
 
 ```sh
-docker compose -f demo/compose.yaml --env-file demo/images.env --env-file demo/.env up -d --wait dcg dcgaimodel
-docker compose -p iems-demo ps
+demo/init-env.sh        # creates demo/.env (DCG user dcg-demo-admin + random password); never prints it
+grep '^DCG_APP_PASSWORD=' demo/.env | cut -d= -f2 | pbcopy      # macOS: password to the clipboard
+grep '^DCG_APP_PASSWORD=' demo/.env | cut -d= -f2 | clip.exe    # WSL2
 ```
 
-Postman: import `postman/dcg-governance-collection.json` and
+Postman (fallback): import `postman/dcg-governance-collection.json` and
 `postman/dcg-governance-environment.json`; in that environment set `dcg_base_url` to
-`http://127.0.0.1:8090`, `dcg_username` to `dcg-demo-admin` and `dcg_password` to the value in
-`demo/.env` (do this before the demo, not on the projector). Folder **Phase 2.2 — real service AI
-advisory**: **Submit compatible service check** (HTTP 202, queued), **Poll compatible deterministic
-result** (click again after 1-3 s until `"status": "PASS"`: decided by DCG), **Retrieve compatible
-advisory** (HTTP 200: `advisoryOnly: true`, `predictionLabel` and the 3 seeds 20260826/27/28 of the
-AI model; a 204 means it is not ready yet, click again).
+`http://127.0.0.1:8090`, `dcg_username` to `dcg-demo-admin` and `dcg_password` to the password.
+Do it off the projector. Use only the folders **Manual demo step 8 ...** and **... step 8c ...**.
 
-Stop: `docker compose -p iems-demo stop dcg dcgaimodel`.
+The stack keeps its data in Docker volumes. `docker compose -p iems-demo down -v` deletes them (DCG
+contracts, check history, and the Dockerized IEMS's data): the next start is a fresh laptop again,
+with only the v1 schemas. Without `-v`, everything done below is still there next time.
+
+### Start DCG in review mode
+
+```sh
+docker compose -f demo/compose.yaml -f demo/compose.review-mode.yaml \
+  --env-file demo/images.env --env-file demo/.env up -d --wait dcg dcgaimodel
+docker compose -p iems-demo ps          # dcg and dcgaimodel: healthy
+```
+
+Publish the compatible scholarship v2 (v1 plus an optional field `sourceSystem`). Postman:
+**Publish compatible scholarship v2 (skip if v2 already exists)** → HTTP 201. HTTP 400 "New version
+must be greater than existing latest version v2" means it is already there: skip. Backup:
+
+```sh
+set -a; . demo/.env; set +a             # loads the credentials into this shell; prints nothing
+jq -n --slurpfile s contracts/iems.scholarship/v1.json \
+  '{version:"v2",schema:($s[0]|.properties.sourceSystem={type:"string"})}' \
+| curl -s -u "$DCG_APP_USERNAME:$DCG_APP_PASSWORD" -H 'Content-Type: application/json' \
+  --data @- http://127.0.0.1:8090/contracts/iems.scholarship/versions -w '\nHTTP %{http_code}\n'
+```
+
+### 8a: PASS, in the browser
+
+1. Open <http://127.0.0.1:8090/ui>. The browser asks for a login: `dcg-demo-admin` and the password.
+2. **Contracts** → `iems.scholarship` → Base `v1`, Candidate `v2` → **Run Check**.
+3. The check page opens. Reload after 2-5 s until the **AI Advisory** box is filled (before that it
+   says "Advisory disabled or pending").
+
+Expected: Status **PASS**, no breaking changes; AI Advisory: Status AVAILABLE, Prediction **SAFE**
+(SAFE ≈ 0.99999), Relationship **AGREES**.
+
+![PASS check with AI advisory SAFE / AGREES](img/manual-demo-step8-pass.png)
+
+### 8b: FAIL, in the browser
+
+Propose the breaking enrollment v2 (`studentId` integer → string, `scripts/dcg/fixtures/breaking.json`).
+Postman: **Propose breaking enrollment v2 (review mode)** → HTTP 201. HTTP 400 "must be greater than
+... v2": already proposed in this volume, skip. HTTP 422 `COMPATIBILITY_FAILED`: DCG runs in strict
+mode, so it was started without `-f demo/compose.review-mode.yaml`. Backup:
+
+```sh
+jq -n --slurpfile s scripts/dcg/fixtures/breaking.json '{version:"v2",schema:$s[0]}' \
+| curl -s -u "$DCG_APP_USERNAME:$DCG_APP_PASSWORD" -H 'Content-Type: application/json' \
+  --data @- http://127.0.0.1:8090/contracts/iems.enrollment/versions -w '\nHTTP %{http_code}\n'
+```
+
+Then in the browser: **Contracts** → `iems.enrollment` → Base `v1`, Candidate `v2` → **Run Check**,
+reload until the AI Advisory is filled.
+
+Expected: Status **FAIL**, Breaking Changes `Field type changed: studentId (integer -> string)`;
+AI Advisory: Prediction **BREAKING** (BREAKING ≈ 0.9999998), Relationship **AGREES**: the model
+flags the breaking schema on its own, and agrees with DCG.
+
+![FAIL check with AI advisory BREAKING / AGREES](img/manual-demo-step8-fail.png)
+
+Postman instead of the browser: the same folder, in order: **PASS: submit ...**, **PASS:
+deterministic result** (click again while `QUEUED`), **PASS: AI advisory** (click again on HTTP
+204), then the same three **FAIL: ...** requests. Each request's Tests tab shows the expected result.
+
+Do not worry about two things on the check page:
+- The **API Command** box shows `curl "http://localhost:8080/checks/..."`: that is DCG's port inside
+  its container. On this machine DCG is 8090 (8080 is IEMS). Ignore it.
+- The probabilities may show in scientific notation (`1.19e-13`, `3.17E-7`) right after the page
+  loads, and as decimals after a refresh. Same numbers.
+
+### 8c (optional): strict mode, the default, rejects the breaking change
+
+```sh
+docker compose -f demo/compose.yaml --env-file demo/images.env --env-file demo/.env up -d --wait dcg
+```
+
+(Same command without the override: DCG restarts in strict mode; the volumes are kept.) Postman,
+folder **Manual demo step 8c (Docker, strict mode) ...**: **Strict mode: propose breaking enrollment
+v3** → HTTP **422** `COMPATIBILITY_FAILED`, "Breaking changes: Field removed: courseName"; **Enrollment
+versions (v3 absent)** → not stored. Backup:
+
+```sh
+jq -n --slurpfile s scripts/dcg/fixtures/breaking.json '{version:"v3",schema:($s[0]|del(.properties.courseName))}' \
+| curl -s -u "$DCG_APP_USERNAME:$DCG_APP_PASSWORD" -H 'Content-Type: application/json' \
+  --data @- http://127.0.0.1:8090/contracts/iems.enrollment/versions -w '\nHTTP %{http_code}\n'
+```
+
+v3 is v2 **without `courseName`**: strict mode compares a new version with the latest one (here the
+v2 proposal), so the change must break against v2. A v3 equal to v2 would be accepted (HTTP 201).
+
+Stop: `docker compose -p iems-demo stop dcg dcgaimodel`. Reset to a fresh laptop:
+`docker compose -p iems-demo down -v`.
 
 ## After the demo
 
