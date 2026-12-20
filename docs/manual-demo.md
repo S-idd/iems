@@ -293,7 +293,7 @@ Each step below spells the sequence out.
    java -jar run/iems.jar --spring.profiles.active=manual-demo
    ```
 
-   Expect: `Started IemsApplication in ~4 seconds`, Tomcat on `127.0.0.1:8080`.
+   Expect: `Tomcat started on port 8080 (http)` and `Started IemsApplication in ~4 seconds`.
 
 4. [Postman] Environment **IEMS Manual Demo (local-demo-only)**, folder **Manual demo**. Send each of
    these **once**, in this order: **01 Login demo admin**, **02 Create school**, **03 Register
@@ -401,7 +401,7 @@ Each step below spells the sequence out.
    cd ~/demo/iems
    ```
 
-   Expect: `BUILD SUCCESS` for 5 modules (about 5 s warm); each of the two folders lists a
+   Expect: `BUILD SUCCESS` for 5 modules (a few seconds warm); each of the two folders lists a
    `...-4.0.0-rc.1.jar` and a `.pom`.
 
 4. [T1 build terminal] Show where IEMS uses DCG (the `dcg` profile in `pom.xml`):
@@ -466,7 +466,7 @@ Each step below spells the sequence out.
    ls -l run/
    ```
 
-   Expect: `no matches found: target/*.jar` (zsh, macOS) or
+   Expect: `zsh: no matches found: target/*.jar` (zsh, macOS) or
    `ls: cannot access 'target/*.jar': No such file or directory` (bash, WSL2). `run/iems.jar` still
    has the step-4 time.
 
@@ -596,7 +596,7 @@ stored as a proposal; it then also becomes the latest registered version, so it 
    review mode) ...**. Send **Publish compatible scholarship v2 (skip if v2 already exists)** once.
 
    Expect: HTTP 201. HTTP 400 `New version must be greater than existing latest version v2` means it
-   is already there from an earlier run: fine, go on. (This v2 is v1 plus an optional field
+   is already there from an earlier run: fine, go on (the request's tests are red then; ignore them). (This v2 is v1 plus an optional field
    `sourceSystem`: compatible.)
 
 3. [Browser] Open <http://127.0.0.1:8090/ui>. If asked, sign in as `dcg-demo-admin` with the
@@ -614,7 +614,7 @@ stored as a proposal; it then also becomes the latest registered version, so it 
    `studentId` from integer to string.
 
    Expect: HTTP 201. HTTP 400 `must be greater than ... v2` means it was already proposed in an
-   earlier run: fine, go on. HTTP 422 `COMPATIBILITY_FAILED` means DCG runs in strict mode: redo
+   earlier run: fine, go on (tests red; ignore them). HTTP 422 `COMPATIBILITY_FAILED` means DCG runs in strict mode: redo
    action 1 (the command with `-f demo/compose.review-mode.yaml`).
 
 7. [Browser] **Contracts** → `iems.enrollment` → Base `v1`, Candidate `v2` → **Run Check**. Reload
@@ -636,17 +636,17 @@ Two harmless quirks on the check page (do not be surprised on stage):
 **Fallback: Postman instead of the browser.** In the same folder, after action 2 send these in
 order:
 
-1. **PASS: submit iems.scholarship v1→v2 check** → 202
-2. **PASS: deterministic result** → 200 `"status": "PASS"`
-3. **PASS: AI advisory** → 200 `SAFE`, `AGREES`
-4. **Propose breaking enrollment v2 (review mode)** → 201 or 400 (skip)
-5. **FAIL: submit iems.enrollment v1→v2 check** → 202
-6. **FAIL: deterministic result** → 200 `"status": "FAIL"`
-7. **FAIL: AI advisory** → 200 `BREAKING`, `AGREES`
+1. **PASS: submit iems.scholarship v1→v2 check** → 202, `"status": "QUEUED"`
+2. **PASS: deterministic result (expect PASS; click again while QUEUED)** → 200, `"status": "PASS"`
+3. **PASS: AI advisory (expect SAFE, AGREES; click again on 204)** → 200, `"predictionLabel": "SAFE"`, `"agreement": "AGREES"`
+4. **Propose breaking enrollment v2 (review mode)** → 201, or 400 (already there; skip)
+5. **FAIL: submit iems.enrollment v1→v2 check** → 202, `"status": "QUEUED"`
+6. **FAIL: deterministic result (expect FAIL; click again while QUEUED)** → 200, `"status": "FAIL"`, `Field type changed: studentId (integer -> string)`
+7. **FAIL: AI advisory (expect BREAKING, AGREES; click again on 204)** → 200, `"predictionLabel": "BREAKING"`, `"agreement": "AGREES"`
 
-Send each submit once. Click a **result** request again while it says `QUEUED`, and an **advisory**
-request again while it returns HTTP 204 (not ready yet); do not resubmit. The Tests tab shows the
-expected values.
+Send each **submit** once. Click a **result** request again while it says `QUEUED` or `RUNNING`, and
+an **advisory** request again while it returns HTTP 204 (not ready yet). Do not resubmit: that starts
+a new run. The Tests tab shows the expected values.
 
 **Backup: curl instead of Postman** for actions 2 and 6. In T1, load the credentials into the shell
 first; this prints nothing:
@@ -711,7 +711,7 @@ jq -n --slurpfile s scripts/dcg/fixtures/breaking.json '{version:"v3",schema:($s
 |---|---|---|
 | `-Pdcg` build: 13 test errors, `Java 25 (69) is not supported by the current version of Byte Buddy` | Maven runs on JDK 25 (Homebrew's `maven` default) | A1 (macOS): `JAVA_HOME` to JDK 21 in `~/.zshrc`, new terminal, `mvn -v` says 21. |
 | `release version 21 not supported`, or `javac: command not found` (WSL2) | Only a JRE is installed, or another JDK is first | A1 (WSL2): install `openjdk-21-jdk-headless`, set `JAVA_HOME`/`PATH` in `~/.bashrc`, `update-alternatives` for java **and** javac. |
-| macOS: `JAVA_HOME ... /usr/lib/jvm/java-21-openjdk-amd64 ... does not exist`, or `mvn -v` fails | The WSL2 line was copied into the Mac's `~/.zshrc` | Remove that line from `~/.zshrc`; keep only `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`; open a new terminal. |
+| macOS: `mvn` says `The JAVA_HOME environment variable is not defined correctly`; `echo $JAVA_HOME` shows `/usr/lib/jvm/java-21-openjdk-amd64` | The WSL2 line was copied into the Mac's `~/.zshrc` | Remove that line from `~/.zshrc`; keep only `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`; open a new terminal. |
 | Postman URL shows `127.0.0.1:8090/api/...` for IEMS, or `8080` for DCG; or "No Environment" in the top right | Wrong environment selected, or none | A5 table: **IEMS Manual Demo (local-demo-only)** for the IEMS requests; **IEMS DCG local isolated service** (with `dcg_base_url` = `http://127.0.0.1:8090`) for step 8. Save with Cmd/Ctrl+S. |
 | `Set adminPassword in the IEMS Demo environment before running.` | 01 was sent with the environment **IEMS Demo (local)** or none | Select **IEMS Manual Demo (local-demo-only)** (its `adminPassword` is filled in), send 01 again, then 02-06 once each. |
 | HTTP 400 and `Cannot read properties of undefined (reading 'id')` (in 02, 05 or 06) | Requests out of order or sent twice; e.g. 02 twice gives a duplicate school code. 01 also resets every saved ID. | Send **01**, then **02, 03, 04, 05, 06** once each, in order. |
@@ -726,7 +726,7 @@ jq -n --slurpfile s scripts/dcg/fixtures/breaking.json '{version:"v3",schema:($s
 | `Port 8080 was already in use` | The Docker IEMS or another `java -jar` runs | `docker compose -p iems-demo stop iems`, or Ctrl+C the other app. |
 | `The manual-demo profile ... must listen on a loopback address` | `SERVER_ADDRESS`/`server.address` is set | Unset it; the guard is intentional. |
 | `cannot run together with other profiles` | Extra Spring profiles | Use only `--spring.profiles.active=manual-demo`. |
-| `required variable DCG_APP_USERNAME is missing a value: run demo/init-env.sh first`, or `open demo/.env: no such file` | `demo/.env` missing | A4: `demo/init-env.sh` in `~/demo/iems`. |
+| `couldn't find env file: .../demo/.env`, or `required variable DCG_APP_PASSWORD is missing a value: run demo/init-env.sh first` | `demo/.env` missing (or the command lacks `--env-file demo/.env`) | A4: `demo/init-env.sh` in `~/demo/iems`. |
 | DCG advisory: HTTP 204, or the UI says "Advisory disabled or pending" | The AI answer is not stored yet (2-5 s; longer right after DCG starts) | Wait and click the advisory request / reload the page again. Do **not** submit the check again (that starts a new run). |
 | DCG requests: `Register iems....` errors, `Retrieve enrollment v2` 404, or tests expecting other versions | A DCG folder for another setup (Register and check, Verify, Phase 2.2 native package) | Use only **Manual demo step 8 ...** and **Manual demo step 8c ...**. |
 | DCG requests: `Error: connect ECONNREFUSED 127.0.0.1:8080` | `dcg_base_url` is still the default 8080 | Set `dcg_base_url` = `http://127.0.0.1:8090` (Current value), Cmd/Ctrl+S. |
