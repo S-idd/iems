@@ -1,0 +1,63 @@
+diff --git a/src/main/java/com/iems/model/dto/StudentDto.java b/src/main/java/com/iems/model/dto/StudentDto.java
+index d881995..bdf7180 100644
+--- a/src/main/java/com/iems/model/dto/StudentDto.java
++++ b/src/main/java/com/iems/model/dto/StudentDto.java
+@@ -22,7 +22,7 @@ public class StudentDto {
+     private String accommodationsNeeded;
+     private String assistiveTechnology;
+     private LocalDate enrollmentDate;
+-    private String major;
++    private String fieldOfStudy;
+     private Integer currentYear;
+     private Double gpa;
+ 
+@@ -155,12 +155,12 @@ public class StudentDto {
+         this.enrollmentDate = enrollmentDate;
+     }
+ 
+-    public String getMajor() {
+-        return major;
++    public String getFieldOfStudy() {
++        return fieldOfStudy;
+     }
+ 
+-    public void setMajor(String major) {
+-        this.major = major;
++    public void setFieldOfStudy(String fieldOfStudy) {
++        this.fieldOfStudy = fieldOfStudy;
+     }
+ 
+     public Integer getCurrentYear() {
+diff --git a/src/main/java/com/iems/service/StudentService.java b/src/main/java/com/iems/service/StudentService.java
+index 1a23116..15c521b 100644
+--- a/src/main/java/com/iems/service/StudentService.java
++++ b/src/main/java/com/iems/service/StudentService.java
+@@ -105,7 +105,7 @@ public class StudentService {
+         student.setAccommodationsNeeded(dto.getAccommodationsNeeded());
+         student.setAssistiveTechnology(dto.getAssistiveTechnology());
+         student.setEnrollmentDate(dto.getEnrollmentDate());
+-        student.setMajor(dto.getMajor());
++        student.setMajor(dto.getFieldOfStudy());
+         student.setCurrentYear(dto.getCurrentYear());
+         // StudentProfile.gpa is BigDecimal, dto.gpa is Double -> convert safely
+         if (dto.getGpa() != null) {
+@@ -156,8 +156,8 @@ public class StudentService {
+         }
+         
+         // Update academic information
+-        if (dto.getMajor() != null) {
+-            student.setMajor(dto.getMajor());
++        if (dto.getFieldOfStudy() != null) {
++            student.setMajor(dto.getFieldOfStudy());
+         }
+         if (dto.getCurrentYear() != null) {
+             student.setCurrentYear(dto.getCurrentYear());
+@@ -229,7 +229,7 @@ public class StudentService {
+         dto.setAccommodationsNeeded(student.getAccommodationsNeeded());
+         dto.setAssistiveTechnology(student.getAssistiveTechnology());
+         dto.setEnrollmentDate(student.getEnrollmentDate());
+-        dto.setMajor(student.getMajor());
++        dto.setFieldOfStudy(student.getMajor());
+         dto.setCurrentYear(student.getCurrentYear());
+         dto.setGpa(student.getGpa() != null ? student.getGpa().doubleValue() : null);
+         return dto;

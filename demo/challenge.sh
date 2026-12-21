@@ -281,6 +281,12 @@ cmd_challenge() {
   say "  Edit a DTO (src/main/java/com/iems/model/dto/) or a candidate event contract"
   say "  (contracts/*/candidate.json); the build with DCG (-Pdcg) decides. Approved versions"
   say "  (contracts/*/v*.json, api-contracts/, runtime-contracts/) are refused. Every edit is undone."
+  say ""
+  say "  Suggested changes that reach DCG:"
+  say "    1. contracts/iems.enrollment/candidate.json: change a \"type\" (studentId \"integer\" -> \"string\")"
+  say "    2. a DTO: @NotNull on an existing field (StudentDto: @NotNull private String major;)"
+  say "    3. a DTO: @JsonProperty(\"yearOfStudy\") on a field: a rename on the wire (StudentDto currentYear)"
+  say "  Plain renames/deletes/type changes in Java usually stop at the compiler first."
   if [ "$CHALLENGE_BATCH" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && challenge_fzf_ok; then
     info "fzf found: type to filter, Enter to pick, Esc to quit"
   fi

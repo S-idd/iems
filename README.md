@@ -31,6 +31,9 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh prepare` | Fetch everything `story` needs (pinned images, Maven volume with every plugin of the story's builds); afterwards the story runs offline |
 | `./demo.sh story [--no-pause]` | The compile story: IEMS built live without and with DCG, in five steps ([Presenting the story](#presenting-the-story)) |
 | `./demo.sh challenge` | "Let the panel break it": pick a DTO or a `contracts/*/candidate.json`, edit it, and the `-Pdcg` build says whether DCG lets it through ([Challenge mode](#challenge-mode)) |
+| `./demo.sh cheat` | Manual demo step 7: rename `StudentDto.major` AND its approved schema on a throwaway branch; local build passes, the build against `origin/main` fails ([Cheat, AI, tour](#cheat-ai-and-tour)) |
+| `./demo.sh ai [--strict]` | Manual demo step 8: a PASS and a FAIL check with the AI model's advice in one table; `--strict` shows the 422 |
+| `./demo.sh tour [--no-pause]` | Everything in order, one title card per chapter: status, story, challenge, cheat, ai, run |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
@@ -147,6 +150,26 @@ Not in the Docker demo: the timeout / invalid-output / disagreement test adapter
 Non-interactive (tests, CI): `DEMO_CHALLENGE_FILE=<name> EDITOR=<command> ./demo.sh challenge`,
 optionally `DEMO_CHALLENGE_EXPECT=success|dcg|compile|refused` and `DEMO_CHALLENGE_FZF=0`.
 `scripts/dev/test-challenge.sh` runs every case (demo-e2e runs it on amd64 and arm64).
+
+### Cheat, AI and tour
+
+- **`./demo.sh cheat`** (after `prepare`): on a throwaway branch `cheat-demo` it applies
+  `demo/compile-story/cheat-rename-major-*.patch` (`StudentDto` `major` -> `fieldOfStudy`, the
+  `dto.` calls in `StudentService`, and `api-contracts/iems.dto.StudentDto/v1.json` to match).
+  The `-Pdcg` build passes; the same build with `-Ddcg.baseline.dir` pointing at a `git worktree`
+  of `origin/main` fails with `Field removed: major`. PR #24 is the GitHub proof. The edits, the
+  branch and the worktree are always removed; `git status` is checked.
+- **`./demo.sh ai [--strict]`** (needs `demo/.env`): starts `dcg` + `dcgaimodel` with
+  `demo/compose.review-mode.yaml` in their **own compose project `iems-demo-ai`, DCG on
+  127.0.0.1:8091** (`DEMO_AI_PORT`), so its breaking enrollment v2 never meets the compatible v2
+  that `run`/`check` register on 8090. Publishes scholarship v2 (compatible) and enrollment v2
+  (breaking; HTTP 400 "must be greater" = already there), runs both checks, waits for the advisory
+  and prints one table: DCG decision and breaking changes, AI label, P(SAFE/WARNING/BREAKING),
+  the 3 seeds, AGREES/DISAGREES, and the two `/ui/checks/<id>` links. `--strict` restarts DCG in
+  strict mode and shows the breaking v3 refused (HTTP 422, not stored). `down`/`reset` include it.
+- **`./demo.sh tour [--no-pause]`**: status -> story -> challenge (`s` skips; skipped with
+  `--no-pause`) -> cheat -> ai -> run, each after a title card with "What this shows" and three
+  one-line notes ([Spring], [TOC], [8051]).
 
 ### Troubleshooting the demo
 
