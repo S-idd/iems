@@ -24,6 +24,7 @@ on:
       - "demo/**"
       - "demo.sh"
       - "scripts/dev/update-images.sh"
+      - "scripts/dev/test-challenge.sh"
       - ".github/workflows/demo-e2e.yml"
       - ".github/workflows/demo-e2e-latest.yml"
       # `./demo.sh check` reads these too.
@@ -94,7 +95,7 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           fi
           shellcheck --version | head -n 2
-          shellcheck -x demo.sh demo/story.sh demo/init-env.sh scripts/dev/update-images.sh
+          shellcheck -x demo.sh demo/story.sh demo/challenge.sh demo/init-env.sh scripts/dev/update-images.sh scripts/dev/test-challenge.sh
 
       - name: ./demo.sh help
         run: ./demo.sh help
@@ -254,7 +255,7 @@ jobs:
   story:
     name: demo.sh story on ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -295,14 +296,23 @@ jobs:
           tail -n 12 story2.txt
           git diff --exit-code
 
+      - name: ./demo.sh challenge (non-interactive, without and with fzf)
+        run: |
+          # The picker cases run once without fzf (DEMO_CHALLENGE_FZF=0) and once with it; the
+          # build cases (DTO rename / delete / type / @NotNull / new field, candidate.json) once.
+          command -v fzf >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq fzf; }
+          fzf --version
+          scripts/dev/test-challenge.sh 2>&1 | tee challenge.txt
+          git diff --exit-code
+
       - name: No secret or JWT in the output
         run: |
-          if grep -nE 'eyJ[A-Za-z0-9_-]{8,}' prepare.txt story.txt story2.txt; then echo "::error::a JWT was printed"; exit 1; fi
+          if grep -nE 'eyJ[A-Za-z0-9_-]{8,}' prepare.txt story.txt story2.txt challenge.txt; then echo "::error::a JWT was printed"; exit 1; fi
           for f in demo/.env; do
             while IFS='=' read -r key value; do
               case $key in *SECRET|*PASSWORD) ;; *) continue ;; esac
               [ ${#value} -ge 8 ] || continue
-              if grep -qF -- "$value" prepare.txt story.txt story2.txt; then echo "::error::the value of $key was printed"; exit 1; fi
+              if grep -qF -- "$value" prepare.txt story.txt story2.txt challenge.txt; then echo "::error::the value of $key was printed"; exit 1; fi
             done < "$f"
           done
           echo "no secret values in the output"
