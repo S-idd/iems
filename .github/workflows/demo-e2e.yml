@@ -95,7 +95,7 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           fi
           shellcheck --version | head -n 2
-          shellcheck -x demo.sh demo/story.sh demo/challenge.sh demo/init-env.sh scripts/dev/update-images.sh scripts/dev/test-challenge.sh
+          shellcheck -x demo.sh demo/story.sh demo/challenge.sh demo/tour.sh demo/init-env.sh scripts/dev/update-images.sh scripts/dev/test-challenge.sh
 
       - name: ./demo.sh help
         run: ./demo.sh help
@@ -255,7 +255,7 @@ jobs:
   story:
     name: demo.sh story on ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -305,14 +305,43 @@ jobs:
           scripts/dev/test-challenge.sh 2>&1 | tee challenge.txt
           git diff --exit-code
 
+      - name: ./demo.sh cheat (manual demo step 7)
+        run: |
+          # Create the output files first, so they are already in "before" (and in cheat's own check).
+          touch cheat.txt ai.txt tour.txt
+          before=$(git status --porcelain)
+          ./demo.sh cheat 2>&1 | tee cheat.txt
+          grep -F 'OK  BUILD SUCCESS locally' cheat.txt
+          grep -F '[ERROR] check-compat (dcg-api-StudentDto): DCG compatibility failed: [Field removed: major]' cheat.txt
+          grep -F 'https://github.com/S-idd/iems/pull/24' cheat.txt
+          [ "$(git status --porcelain)" = "$before" ] || { git status --short; echo "::error::cheat left changes"; exit 1; }
+          if git rev-parse -q --verify refs/heads/cheat-demo; then echo "::error::cheat-demo branch left behind"; exit 1; fi
+
+      - name: ./demo.sh ai --strict (manual demo step 8)
+        run: |
+          ./demo.sh ai --strict 2>&1 | tee ai.txt
+          grep -E '^  iems.scholarship +PASS +SAFE .* AGREES +-$' ai.txt
+          grep -E '^  iems.enrollment +FAIL +BREAKING .*BREAKING/BREAKING/BREAKING +AGREES +Field type changed: studentId \(integer -> string\)$' ai.txt
+          grep -cE '/ui/checks/[0-9a-f-]{36}$' ai.txt | grep -qx 2
+          grep -F 'REJECTED  HTTP 422 COMPATIBILITY_FAILED' ai.txt
+          grep -F 'v3 was not stored: versions are v1 v2' ai.txt
+
+      - name: ./demo.sh tour --no-pause
+        run: |
+          before=$(git status --porcelain)
+          ./demo.sh tour --no-pause 2>&1 | tee tour.txt
+          grep -cE '^\| Chapter [1-6]/6: ' tour.txt | grep -qx 6
+          grep -F 'OK  every chapter ran' tour.txt
+          [ "$(git status --porcelain)" = "$before" ] || { git status --short; echo "::error::the tour left changes"; exit 1; }
+
       - name: No secret or JWT in the output
         run: |
-          if grep -nE 'eyJ[A-Za-z0-9_-]{8,}' prepare.txt story.txt story2.txt challenge.txt; then echo "::error::a JWT was printed"; exit 1; fi
+          if grep -nE 'eyJ[A-Za-z0-9_-]{8,}' prepare.txt story.txt story2.txt challenge.txt cheat.txt ai.txt tour.txt; then echo "::error::a JWT was printed"; exit 1; fi
           for f in demo/.env; do
             while IFS='=' read -r key value; do
               case $key in *SECRET|*PASSWORD) ;; *) continue ;; esac
               [ ${#value} -ge 8 ] || continue
-              if grep -qF -- "$value" prepare.txt story.txt story2.txt challenge.txt; then echo "::error::the value of $key was printed"; exit 1; fi
+              if grep -qF -- "$value" prepare.txt story.txt story2.txt challenge.txt cheat.txt ai.txt tour.txt; then echo "::error::the value of $key was printed"; exit 1; fi
             done < "$f"
           done
           echo "no secret values in the output"

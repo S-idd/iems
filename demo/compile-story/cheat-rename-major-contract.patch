@@ -1,0 +1,13 @@
+diff --git a/api-contracts/iems.dto.StudentDto/v1.json b/api-contracts/iems.dto.StudentDto/v1.json
+index 2d7d3de..a4e93b7 100644
+--- a/api-contracts/iems.dto.StudentDto/v1.json
++++ b/api-contracts/iems.dto.StudentDto/v1.json
+@@ -53,7 +53,7 @@
+     "lastName" : {
+       "type" : "string"
+     },
+-    "major" : {
++    "fieldOfStudy" : {
+       "type" : "string"
+     },
+     "studentNumber" : {

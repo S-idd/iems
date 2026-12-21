@@ -542,12 +542,10 @@ story_step3() {
   apply "client sends purpose" "$(apply_body '"purpose":"Assistive equipment"')" dataloss
   id=$(json_raw id "$IEMS_BODY")
   show_row "$id" dataloss
-  [ -z "$C_OFF" ] ||
-    printf '%sDATA LOST: the client sent purpose, the API said 200, the database stored NULL.%s\n' "$C_RED$C_BLD" "$C_OFF"
   after=$(row_count)
   if [ "$IEMS_STATUS" = 200 ] && [ "$after" -eq $(( before + 1 )) ] &&
      [ "$(sqlite_value "SELECT quote(purpose) FROM scholarship_applications WHERE id = ${id:-0};")" = NULL ]; then
-    printf '%sDATA LOST%s  HTTP 200, a new row (%s -> %s), "reason": null in the response, purpose NULL in SQLite.\n' \
+    printf '%sDATA LOST: the client sent purpose, the API said 200, the database stored NULL%s (a new row, %s -> %s; "reason": null in the response).\n' \
       "$C_RED$C_BLD" "$C_OFF" "$before" "$after"
     say "  Spring ignores the unknown \"purpose\" member, purpose has no @NotBlank, so nothing complains."
   else

@@ -503,6 +503,12 @@ Each step below spells the sequence out.
 
 **Expect:** the row of the answer sheet for that kind of change. No copy or restart in this step. · **If it goes wrong:** if the change does not compile (for example, a deleted field still used in a service), that is the compiler, not DCG; fix the callers and build again.
 
+#### The whole demo in one command: `./demo.sh tour`
+
+`./demo.sh tour` runs status, story, challenge (`s` skips it), cheat, ai and run in order, with a
+title card per chapter: what it shows plus a [Spring], a [TOC] and an [8051] note. Enter starts each
+chapter; `--no-pause` runs them all and skips the interactive challenge.
+
 #### Step 6, scripted: `./demo.sh challenge`
 
 The same step with no Java on the laptop (Docker only, after `./demo.sh prepare`):
@@ -582,6 +588,9 @@ shown with an existing PR.
    git checkout -
    git branch -D cheat-demo
    ```
+
+**Scripted:** `./demo.sh cheat` does actions 1-7 (fixture patches, both builds in the story's
+Maven container, PR #24 link, clean-up), with no Java on the laptop.
 
 **Expect:** local `BUILD SUCCESS`, then `BUILD FAILURE` against `main`; PR #24 shows both checks red. No copy or restart in this step. If the baseline is older than an approved schema a check names (for example, an old `main`), the build fails closed with `DCG execution failed ... v2.json` (base schema not found); it never passes. · **If it goes wrong:** `fatal: '../iems-main-baseline' already exists` → `git worktree remove --force ../iems-main-baseline`, then repeat action 5.
 
@@ -687,6 +696,10 @@ jq -n --slurpfile s scripts/dcg/fixtures/breaking.json '{version:"v2",schema:$s[
 | curl -s -u "$DCG_APP_USERNAME:$DCG_APP_PASSWORD" -H 'Content-Type: application/json' \
   --data @- http://127.0.0.1:8090/contracts/iems.enrollment/versions -w '\nHTTP %{http_code}\n'
 ```
+
+**Scripted:** `./demo.sh ai` publishes, checks and prints both results with the AI's advice in one
+table, plus the two check-page links; `./demo.sh ai --strict` adds step 8c. It runs its own DCG on
+<http://127.0.0.1:8091/ui> (compose project `iems-demo-ai`), so it does not touch the DCG on 8090.
 
 **Expect:** a PASS page with SAFE/AGREES and a FAIL page with BREAKING/AGREES, as in the screenshots. · **If it goes wrong:** advisory 204, `ECONNREFUSED`, `demo/.env` missing, wrong Postman folder in [Part C](#part-c-troubleshooting).
 
