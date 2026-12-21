@@ -503,6 +503,22 @@ Each step below spells the sequence out.
 
 **Expect:** the row of the answer sheet for that kind of change. No copy or restart in this step. · **If it goes wrong:** if the change does not compile (for example, a deleted field still used in a service), that is the compiler, not DCG; fix the callers and build again.
 
+#### Step 6, scripted: `./demo.sh challenge`
+
+The same step with no Java on the laptop (Docker only, after `./demo.sh prepare`):
+
+```sh
+./demo.sh challenge
+```
+
+Type part of a file name (a DTO, or `contracts/*/candidate.json`), edit it in `$EDITOR` (default
+`code --wait`, else `nano`), save and close. It shows the `git diff`, builds
+`mvn clean package -Pdcg -DskipTests` offline in the story's Maven container (tests skipped only
+here) and prints one verdict: `✓ BUILD SUCCESS` (not a breaking change, N DCG checks passed),
+`✗ BUILD FAILURE` (the DCG check and its message), or `compile error (not DCG)`. Approved files
+(`contracts/*/v*.json`, `api-contracts/`, `runtime-contracts/`) are refused. Answer `Y` to undo and
+`y` for another round; every edit is reverted at the end, also on Ctrl-C.
+
 ### Step 7 — "Cheating": edit the DTO and its approved schema
 
 **Goal:** show that editing the approved schema too passes locally but fails against `main` and on GitHub. · **Say:** "What if a developer also edits the approved schema so the local build passes?"

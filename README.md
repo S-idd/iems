@@ -30,6 +30,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh run [--no-pause]` | The presenter walkthrough below; pauses for Enter between acts in a terminal |
 | `./demo.sh prepare` | Fetch everything `story` needs (pinned images, Maven volume with every plugin of the story's builds); afterwards the story runs offline |
 | `./demo.sh story [--no-pause]` | The compile story: IEMS built live without and with DCG, in five steps ([Presenting the story](#presenting-the-story)) |
+| `./demo.sh challenge` | "Let the panel break it": pick a DTO or a `contracts/*/candidate.json`, edit it, and the `-Pdcg` build says whether DCG lets it through ([Challenge mode](#challenge-mode)) |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
@@ -125,6 +126,27 @@ How it is built:
 `demo/run/` (the Maven volume is kept).
 
 Not in the Docker demo: the timeout / invalid-output / disagreement test adapters, the webhook, the Maven/Gradle gate, migrations, evidence replay and backup; those stay in the older native guides ([docs/iems-command-demo-dcg](docs/iems-command-demo-dcg/README.md)).
+
+### Challenge mode
+
+`./demo.sh challenge` lets the audience try to break the contracts themselves (after
+`./demo.sh prepare`, offline):
+
+1. **Pick a file**: type part of its name (case-insensitive; with [fzf](https://github.com/junegunn/fzf)
+   installed the list filters live). Editable: `src/main/java/com/iems/model/dto/*.java` and
+   `contracts/*/candidate.json`. Approved versions (`contracts/*/v*.json`, `api-contracts/`,
+   `runtime-contracts/`) are refused: they change only through an owner-reviewed PR.
+2. **Edit it** in `$EDITOR` (default `code --wait`, else `nano`); save and close. The `git diff` is shown.
+3. **Build** `mvn clean package -Pdcg -DskipTests` in the story's Maven container (tests are
+   skipped here only, for speed). Verdict: `✓ BUILD SUCCESS` with the number of DCG checks passed,
+   `✗ BUILD FAILURE` with the DCG check and its message, or `compile error (not DCG)` when Java
+   itself does not compile (fix the callers, or use an IDE rename).
+4. **Undo** (`[Y/n]`), then **another challenge** (`[y/N]`). Every edit is reverted when it ends,
+   also on Ctrl-C; a file with earlier local changes is refused; `git status` is checked at the end.
+
+Non-interactive (tests, CI): `DEMO_CHALLENGE_FILE=<name> EDITOR=<command> ./demo.sh challenge`,
+optionally `DEMO_CHALLENGE_EXPECT=success|dcg|compile|refused` and `DEMO_CHALLENGE_FZF=0`.
+`scripts/dev/test-challenge.sh` runs every case (demo-e2e runs it on amd64 and arm64).
 
 ### Troubleshooting the demo
 

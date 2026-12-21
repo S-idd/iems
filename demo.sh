@@ -85,6 +85,10 @@ Usage: ./demo.sh <command> [options]
                      failure at run time, 4 build + run WITH DCG (-Pdcg), 5 the same rename fails the
                      -Pdcg build. Pauses between steps on a terminal; ends with a summary table. The
                      developer's edits are always reverted. Stop its app: ./demo.sh down.
+  challenge          "Let the panel break it": pick a DTO or a contracts/*/candidate.json, edit it in
+                     \$EDITOR (default code --wait, else nano), and the -Pdcg build (as in story,
+                     offline, tests skipped) says BUILD SUCCESS or BUILD FAILURE with DCG's reason.
+                     Approved contracts are refused; every edit is undone. Needs ./demo.sh prepare.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
   check [--contract <id>]
@@ -1398,6 +1402,8 @@ cmd_reset() {
 
 # shellcheck source=demo/story.sh
 . "$DEMO_DIR/story.sh"
+# shellcheck source=demo/challenge.sh
+. "$DEMO_DIR/challenge.sh"
 
 # ---------------------------------------------------------------------------------------------
 
@@ -1414,6 +1420,7 @@ main() {
     run) cmd_run "$@" ;;
     prepare) cmd_prepare "$@" ;;
     story) cmd_story "$@" ;;
+    challenge) cmd_challenge "$@" ;;
     versions) cmd_versions "$@" ;;
     cli) cmd_cli "$@" ;;
     status) cmd_status "$@" ;;

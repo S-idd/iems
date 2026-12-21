@@ -425,11 +425,34 @@ apply_body() { # apply_body PURPOSE-MEMBER-JSON
   printf '{"scholarshipName":"Access Fund","studentId":%s,"amountRequested":5000,%s}' "$STUDENT_ID" "$1"
 }
 
-# apply LABEL JSON: POST /api/scholarships as the student; prints request, status and body.
+# hl TEXT LITERAL COLOUR: TEXT with every LITERAL wrapped in COLOUR (unchanged without colours).
+hl() {
+  if [ -z "$C_OFF" ]; then printf '%s' "$1"; return 0; fi
+  printf '%s' "${1//"$2"/$3$2$C_OFF}"
+}
+
+# apply LABEL JSON [dataloss]: POST /api/scholarships as the student; prints request, status and
+# body. "dataloss" (step 3, on a colour terminal): the purpose sent in green, "reason":null red.
 apply() {
-  say "  request ($1): POST /api/scholarships $2"
+  local mode=${3:-} resp
+  if [ "$mode" = dataloss ]; then
+    say "  request ($1): POST /api/scholarships $(hl "$2" '"purpose":"Assistive equipment"' "$C_GRN$C_BLD")"
+  else
+    say "  request ($1): POST /api/scholarships $2"
+  fi
   app_http "$STUDENT_TOKEN" POST /api/scholarships "$2" || return 1
-  say "  response: HTTP $IEMS_STATUS $(printf '%s' "$IEMS_BODY" | mask_jwts | cut -c1-400)"
+  resp=$(printf '%s' "$IEMS_BODY" | mask_jwts | cut -c1-400)
+  if [ "$mode" = dataloss ]; then
+    say "  response: HTTP $IEMS_STATUS $(hl "$resp" '"reason":null' "$C_RED$C_BLD")"
+    if [ -n "$C_OFF" ]; then
+      case $resp in
+        *'"purpose":'*) ;;
+        *) printf '  %s(no "purpose" key in the response)%s\n' "$C_RED" "$C_OFF" ;;
+      esac
+    fi
+  else
+    say "  response: HTTP $IEMS_STATUS $resp"
+  fi
 }
 
 sqlite_value() {
@@ -437,13 +460,21 @@ sqlite_value() {
     sqlite3 -readonly /data/iems.db "$1"
 }
 
+# show_row ID [dataloss]: the application row. Step 1 names the volume and image; step 3
+# ("dataloss") says "same as step 1" instead, and on a colour terminal prints NULL in red.
 show_row() {
   case $1 in ''|*[!0-9]*) say "  SQLite: no row to show"; return 0 ;; esac
-  say "  SQLite (volume $STORY_DATA_VOLUME, read-only, $SQLITE_IMAGE):"
+  local null=NULL
+  if [ "${2:-}" = dataloss ]; then
+    say "  SQLite (the same volume and image as in step 1):"
+    null="$C_RED${C_BLD}NULL$C_OFF"
+  else
+    say "  SQLite (volume $STORY_DATA_VOLUME, read-only, $SQLITE_IMAGE):"
+  fi
   docker run --rm --network none -v "$STORY_DATA_VOLUME:/data:ro" "$SQLITE_IMAGE" \
     sqlite3 -readonly -header -column /data/iems.db \
     "SELECT id, scholarship_name, amount_requested, quote(purpose) AS purpose, status FROM scholarship_applications WHERE id = $1;" |
-    sed 's/^/    /'
+    sed "s/^/    /; 3s/  NULL  /  $null  /"
 }
 
 row_count() { sqlite_value 'SELECT count(*) FROM scholarship_applications;'; }
@@ -508,9 +539,11 @@ story_step3() {
   story_student
   local before after id
   before=$(row_count)
-  apply "client sends purpose" "$(apply_body '"purpose":"Assistive equipment"')"
+  apply "client sends purpose" "$(apply_body '"purpose":"Assistive equipment"')" dataloss
   id=$(json_raw id "$IEMS_BODY")
-  show_row "$id"
+  show_row "$id" dataloss
+  [ -z "$C_OFF" ] ||
+    printf '%sDATA LOST: the client sent purpose, the API said 200, the database stored NULL.%s\n' "$C_RED$C_BLD" "$C_OFF"
   after=$(row_count)
   if [ "$IEMS_STATUS" = 200 ] && [ "$after" -eq $(( before + 1 )) ] &&
      [ "$(sqlite_value "SELECT quote(purpose) FROM scholarship_applications WHERE id = ${id:-0};")" = NULL ]; then
