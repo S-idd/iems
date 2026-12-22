@@ -335,8 +335,19 @@ TOUR_CHAPTERS='status|Where we start|Which demo containers run, and whether they
 story|The compile story|The same rename built without DCG (BUILD SUCCESS, data silently lost) and with it (BUILD FAILURE).|-Pdcg: check-compat runs at the validate phase, victools at process-classes; the starter loads via AutoConfiguration.imports.|The object schema is open, so {"purpose":...} is still in the language: accepted syntax, lost meaning.|Firmware moved a register; the old driver still writes the old address. The write succeeds and goes nowhere.
 challenge|Challenge: let the panel break it|Anyone edits a DTO or a candidate contract; the -Pdcg build decides.|victools reads the compiled DTO classes at process-classes; Jakarta @NotNull becomes "required" in the schema.|BACKWARD ~ L(v1) ⊆ L(v2); @NotNull gives the witness {} in L(v1) \ L(v2). DCG is a decider: it always halts, PASS or FAIL.|A compile error is the assembler rejecting a symbol; DCG checks the pin-out against the datasheet.
 cheat|Cheating: edit the approved schema too|Editing the DTO AND its approved schema passes locally, and fails against main and on GitHub.|-Ddcg.baseline.dir on the command line overrides the pom property of the same name (user properties win).|A decider for L(v1) ⊆ L(v2) is only as good as its v1: take v1 from main, never from the branch under test.|Patching your copy of the datasheet to match the bug; the vendor'"'"'s masked-ROM copy (main) still disagrees.
-ai|AI advisory next to DCG|DCG decides PASS / FAIL; an AI model (3 seeds) independently says SAFE / WARNING / BREAKING, as advice only.|CONTRACTS_VALIDATION_STRICT_MODE=false binds to contracts.validation.strict-mode (relaxed binding) for review mode.|DCG = decider, AI = probabilistic classifier (3-seed ensemble); a check run is an FSM QUEUED -> RUNNING -> PASS or FAIL.|500 ms model timeout = watchdog; poll /advisory 204 -> 200 = status flag; 100-slot queue that rejects = FIFO overflow.
-run|The presenter walkthrough|Health, Newman API tests, DCG CLI, service check with the AI table, strict mode, fail-open.|DCG uses Spring Security basic auth (writes need the WRITER role); IEMS uses JWT bearer tokens.|Strict mode keeps the invariant "each stored version is compatible with the latest": HTTP 422 rejects the rest.|Fail-open: the model is off, its call fails, the main loop (DCG'"'"'s PASS / FAIL) runs on; SHA-256 at model load = ROM checksum.'
+run|The presenter walkthrough|Stack health, the DCG CLI, the DCG service check with the AI table next to it, and strict mode.|DCG uses Spring Security basic auth (writes need the WRITER role); IEMS uses JWT bearer tokens.|Strict mode keeps the invariant "each stored version is compatible with the latest": HTTP 422 rejects the rest.|SHA-256 at model load = ROM checksum: a frozen model file with one changed byte is not loaded; the model has no host port, like a peripheral only the CPU bus reaches.'
+
+# The tour's run chapter: every act of ./demo.sh run except these (they stay in ./demo.sh run).
+TOUR_RUN_SKIP='act_newman act_fail_open'
+tour_run_acts() {
+  local fn rest
+  while IFS='|' read -r fn rest; do
+    case " $TOUR_RUN_SKIP " in *" $fn "*) continue ;; esac
+    printf '%s|%s\n' "$fn" "$rest"
+  done <<EOF_ACTS
+$ACTS
+EOF_ACTS
+}
 
 tour_card() { # tour_card N TOTAL TITLE WHAT SPRING TOC I8051
   printf '\n%s%s+%s+%s\n' "$C_BLD" "$C_BLU" '----------------------------------------------------------------------------------------------' "$C_OFF"
@@ -390,8 +401,7 @@ cmd_tour() {
       story) ( cmd_story ${opt:+"$opt"} ) || rc=$? ;;
       challenge) ( cmd_challenge ) || rc=$? ;;
       cheat) ( cmd_cheat ) || rc=$? ;;
-      ai) ( cmd_ai ) || rc=$? ;;
-      run) ( cmd_run ${opt:+"$opt"} ) || rc=$? ;;
+      run) ( ACTS=$(tour_run_acts); cmd_run ${opt:+"$opt"} ) || rc=$? ;;
     esac
     if [ "$rc" -eq 0 ]; then res=OK
     elif [ "$id" = status ] && [ "$rc" -eq "$E_NOTUP" ]; then res='OK (not up yet; run starts it)'
