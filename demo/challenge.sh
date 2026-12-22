@@ -24,8 +24,13 @@ CHALLENGE_GUARDED=0
 CHALLENGE_VERDICT=''   # success | dcg | compile | other | nochange
 CHALLENGE_BATCH=0      # 1 = DEMO_CHALLENGE_FILE given: no prompts
 
+# Not offered: the DTOs the pom's schema generator excludes (DCG does not check them).
+CHALLENGE_UNCHECKED='src/main/java/com/iems/model/dto/ApiResponse.java
+src/main/java/com/iems/model/dto/PageResponse.java
+src/main/java/com/iems/model/dto/SchoolRequestDTO.java'
 challenge_editable() {
-  story_git ls-files -- 'src/main/java/com/iems/model/dto/*.java' 'contracts/*/candidate.json'
+  story_git ls-files -- 'src/main/java/com/iems/model/dto/*.java' 'contracts/*/candidate.json' |
+    grep -vxF -- "$CHALLENGE_UNCHECKED" || true
 }
 challenge_approved() {
   story_git ls-files -- 'contracts/*/v*.json' 'api-contracts/' 'runtime-contracts/'
@@ -61,7 +66,31 @@ challenge_classify() {
 
 count_lines() { if [ -z "$1" ]; then echo 0; else printf '%s\n' "$1" | wc -l | tr -d ' '; fi; }
 
-# challenge_pick: sets PICKED (a path relative to the checkout), or returns 1 (quit / no input).
+# Keys typed while the editor or the build ran sit in the terminal's input queue and would answer
+# the next prompt (an Enter during the build used to answer "Undo?" and then "Another?").
+# Drop them before each prompt: TTY only, and without bash 4's read -t 0 (macOS has bash 3.2).
+challenge_flush_input() {
+  [ -t 0 ] || return 0
+  local saved
+  saved=$(stty -g 2>/dev/null) || return 0
+  stty -icanon min 0 time 0 2>/dev/null || return 0
+  cat >/dev/null 2>&1 || true
+  stty "$saved" 2>/dev/null || true
+}
+
+# challenge_prompt TEXT: flush, print TEXT (no newline), read one line into LINE with spaces and
+# tabs trimmed at both ends (default IFS). False on Ctrl-D (end of input). The flush comes before
+# the prompt, so an answer typed after the prompt appears is never dropped.
+LINE=''
+challenge_prompt() {
+  challenge_flush_input
+  printf '%s' "$1"
+  LINE=''
+  read -r LINE || return 1
+}
+
+# challenge_pick: sets PICKED (a path relative to the checkout), or returns 1 (q / Ctrl-D).
+# An empty line never quits: it asks again.
 PICKED=''
 challenge_pick() {
   PICKED=''
@@ -86,6 +115,7 @@ challenge_pick() {
 
   if [ -t 0 ] && [ -t 1 ] && challenge_fzf_ok; then
     while :; do
+      challenge_flush_input
       PICKED=$({ challenge_editable; challenge_approved; } |
         fzf --prompt='Type part of a file name> ' --exact -i --height=50% --reverse \
           --header='DTOs and candidate contracts are editable; approved versions are not. Esc quits.') || return 1
@@ -95,11 +125,20 @@ challenge_pick() {
     done
   fi
 
-  local i line
+  local i line more=''
   while :; do
-    printf '%sType part of a file name%s (e.g. ScholarshipDto, enrollment; empty = quit): ' "$C_BLD" "$C_OFF"
-    read -r q || { say ""; return 1; }
-    [ -n "$q" ] || return 1
+    if [ -n "$more" ]; then
+      q=$more   # typed at the number prompt: narrow the list
+      more=''
+    else
+      challenge_prompt "${C_BLD}Type part of a file name${C_OFF} (e.g. ScholarshipDto, enrollment; q = quit): " ||
+        { say ""; return 1; }
+      q=$LINE
+    fi
+    case $q in
+      '') continue ;;
+      q|Q) return 1 ;;
+    esac
     challenge_classify "$q"
     n=$(count_lines "$PICK_MATCHES")
     if [ "$n" -eq 0 ]; then
@@ -111,22 +150,24 @@ challenge_pick() {
       continue
     fi
     if [ "$n" -eq 1 ]; then PICKED=$PICK_MATCHES; say "  -> $PICKED"; return 0; fi
+    say "  $n files match, pick a number:"
     i=0
     while IFS= read -r line; do i=$(( i + 1 )); printf '  %2d) %s\n' "$i" "$line"; done <<EOF_M
 $PICK_MATCHES
 EOF_M
-    printf 'Number (or type more of the name): '
-    read -r q || { say ""; return 1; }
-    case $q in
-      '') continue ;;
-      *[!0-9]*) challenge_classify "$q"
-                if [ "$(count_lines "$PICK_MATCHES")" -eq 1 ]; then PICKED=$PICK_MATCHES; say "  -> $PICKED"; return 0; fi
-                continue ;;
-      *) if [ "$q" -ge 1 ] && [ "$q" -le "$n" ]; then
-           PICKED=$(printf '%s\n' "$PICK_MATCHES" | sed -n "${q}p"); say "  -> $PICKED"; return 0
-         fi
-         say "  pick 1-$n" ;;
-    esac
+    while :; do
+      challenge_prompt 'Number (or type more of the name; q = quit): ' || { say ""; return 1; }
+      q=$LINE
+      case $q in
+        '') continue ;;
+        q|Q) return 1 ;;
+        *[!0-9]*) more=$q; break ;;
+        *) if [ "$q" -ge 1 ] && [ "$q" -le "$n" ]; then
+             PICKED=$(printf '%s\n' "$PICK_MATCHES" | sed -n "${q}p"); say "  -> $PICKED"; return 0
+           fi
+           say "  pick 1-$n" ;;
+      esac
+    done
   done
 }
 
@@ -216,8 +257,8 @@ challenge_build() {
 challenge_ask() {
   local a
   if [ "$CHALLENGE_BATCH" -eq 1 ]; then [ "$2" = y ]; return; fi
-  printf '%s%s%s ' "$C_BLD" "$1" "$C_OFF"
-  read -r a || { say ""; a=''; }
+  challenge_prompt "$C_BLD$1$C_OFF " || { say ""; LINE=''; }
+  a=$LINE
   case ${a:-$2} in [Yy]*) return 0 ;; *) return 1 ;; esac
 }
 

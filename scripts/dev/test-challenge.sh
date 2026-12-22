@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Tests for ./demo.sh challenge, non-interactive (DEMO_CHALLENGE_FILE) and through the plain
 # picker loop (answers on stdin). EDITOR is a sed script, so nothing waits for a person.
-# Needs ./demo.sh prepare first. Runs the fzf cases too when fzf is installed (CI installs it).
+# Needs ./demo.sh prepare first. Runs the fzf cases too when fzf is installed, and the TTY cases
+# (a real pseudo-terminal) when expect is installed; CI installs both. TTY_BASH=/bin/bash runs
+# the TTY cases with macOS's bash 3.2.
 #
 #   scripts/dev/test-challenge.sh            every case
 #   scripts/dev/test-challenge.sh quick      no builds: picker, refusals, Ctrl-C, local changes
@@ -110,6 +112,131 @@ builds() {
   fi
 }
 
+# --- TTY cases: the plain picker on a real pseudo-terminal, driven by expect. TTY_BASH picks the
+# bash (macOS: /bin/bash 3.2). Each body is Tcl between a common start and end; `want TEXT` waits
+# for TEXT (exit 90 on timeout, 91 on end of output), `none TEXT SECS` fails if TEXT shows up.
+# tty_case NAME GREP EDITOR BODY
+tty_case() {
+  local name=$1 pattern=$2 editor=$3 body=$4 rc=0
+  cat > "$OUT/$name.exp" <<'EOF_EXP'
+set timeout 300
+proc want {pat} {
+  expect {
+    -exact $pat {}
+    timeout { puts "\n<<TIMEOUT waiting for: $pat>>"; exit 90 }
+    eof { puts "\n<<END OF OUTPUT waiting for: $pat>>"; exit 91 }
+  }
+}
+proc none {pat secs} {
+  set timeout $secs
+  expect {
+    -exact $pat { puts "\n<<UNEXPECTED: $pat>>"; exit 92 }
+    timeout {}
+  }
+  set timeout 300
+}
+set NAME "file name (e.g. ScholarshipDto, enrollment; q = quit): "
+set NUM "Number (or type more of the name; q = quit): "
+spawn env NO_COLOR=1 DEMO_CHALLENGE_FZF=0 EDITOR=$env(TTY_EDITOR) $env(TTY_BASH) ./demo.sh challenge
+EOF_EXP
+  printf '%s\n' "$body" >> "$OUT/$name.exp"
+  cat >> "$OUT/$name.exp" <<'EOF_EXP'
+expect eof
+lassign [wait] pid sid oserr value
+exit $value
+EOF_EXP
+  TTY_EDITOR=$editor TTY_BASH=${TTY_BASH:-bash} expect -f "$OUT/$name.exp" > "$OUT/$name.txt" 2>&1 || rc=$?
+  tr -d '\r' < "$OUT/$name.txt" > "$OUT/$name.clean"
+  if [ "$rc" -ne 0 ]; then result FAIL "$name" "(exit $rc)"; tail -n 20 "$OUT/$name.clean"; clean_after; return; fi
+  if ! grep -qE -- "$pattern" "$OUT/$name.clean"; then
+    result FAIL "$name" "(no line matching: $pattern)"; tail -n 20 "$OUT/$name.clean"; clean_after; return
+  fi
+  if ! clean_after; then result FAIL "$name" "(git status changed)"; return; fi
+  result OK "$name"
+}
+
+# shellcheck disable=SC2016  # the bodies are Tcl: $NAME / $NUM are expect variables
+tty_quick() {
+  if ! command -v expect >/dev/null 2>&1; then echo "skip  TTY cases (expect not installed)"; return; fi
+  # School (with spaces and a Tab around it) -> "2 files match" + list -> 1 -> editor -> done.
+  tty_case tty-school-list 'Another challenge' true '
+want $NAME
+send "  School\t \r"
+want "2 files match, pick a number:"
+want "1) src/main/java/com/iems/model/dto/SchoolDto.java"
+want "2) src/main/java/com/iems/model/dto/SchoolResponseDTO.java"
+want $NUM
+send "1\r"
+want "-> src/main/java/com/iems/model/dto/SchoolDto.java"
+want "(no change)"
+want "Another challenge? \[y/N\]"
+send "\r"
+want "git status: unchanged by the challenge"'
+  # ApiResponse, PageResponse, SchoolRequestDTO are not offered.
+  if grep -qE 'SchoolRequestDTO|ApiResponse|PageResponse' "$OUT/tty-school-list.clean"; then
+    result FAIL tty-unchecked-dtos-hidden "(an unchecked DTO was offered)"
+  else result OK tty-unchecked-dtos-hidden; fi
+
+  # An empty line asks again (at the name and at the number prompt); q quits at the name prompt.
+  tty_case tty-empty-reprompts 'git status: unchanged' true '
+want $NAME
+send "\r"
+want $NAME
+send "School\r"
+want $NUM
+send "\r"
+want $NUM
+send "\r"
+want $NUM
+send "q\r"
+want "git status: unchanged by the challenge"'
+
+  tty_case tty-q-quits 'git status: unchanged' true '
+want $NAME
+send "q\r"
+want "git status: unchanged by the challenge"'
+  if grep -q 'Another challenge' "$OUT/tty-q-quits.clean"; then result FAIL tty-q-no-round "(a round ran)"; else result OK tty-q-no-round; fi
+}
+
+# A second round after a real build; two Enters pressed during the build must not answer
+# "Undo?" or "Another?" (they used to, and the challenge ended).
+# shellcheck disable=SC2016  # the body is Tcl: $NAME / $NUM are expect variables
+tty_builds() {
+  if ! command -v expect >/dev/null 2>&1; then echo "skip  TTY build case (expect not installed)"; return; fi
+  local ed="$OUT/add-motto.sh"
+  cat > "$ed" <<'EOF_ED'
+#!/bin/sh
+sed -e 's/^    private String website;/    private String website;\
+    private String motto;/' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+EOF_ED
+  chmod +x "$ed"
+  tty_case tty-second-round '2 files match, pick a number:' "$ed" '
+want $NAME
+send "SchoolDto.java\r"
+want "mvn -o -B -ntp clean package"
+sleep 1
+send "\r\r"
+want "Undo the change? \[Y/n\]"
+none "undone:" 3
+send "y\r"
+want "undone: src/main/java/com/iems/model/dto/SchoolDto.java"
+want "Another challenge? \[y/N\]"
+send "y\r"
+want $NAME
+send "School\r"
+want "2 files match, pick a number:"
+want $NUM
+send "1\r"
+want "-> src/main/java/com/iems/model/dto/SchoolDto.java"
+want "BUILD SUCCESS"
+want "Undo the change? \[Y/n\]"
+send "\r"
+want "undone: src/main/java/com/iems/model/dto/SchoolDto.java"
+want "Another challenge? \[y/N\]"
+send "n\r"
+want "git status: unchanged by the challenge"'
+}
+
 quick() {
   # Picker without a build: an approved file is refused, ambiguous / unknown names are errors,
   # a file with local changes is refused, an editor that changes nothing builds nothing.
@@ -172,8 +299,9 @@ quick() {
 }
 
 quick
-[ "$MODE" = quick ] || builds
+tty_quick
+[ "$MODE" = quick ] || { builds; tty_builds; }
 
 [ "$(git status --porcelain)" = "$STATUS_BEFORE" ] || { echo "FAIL  git status changed:"; git status --short; FAIL=$((FAIL + 1)); }
-echo "challenge tests: $PASS passed, $FAIL failed (fzf: $(command -v fzf >/dev/null 2>&1 && echo installed || echo not installed))"
+echo "challenge tests: $PASS passed, $FAIL failed (fzf: $(command -v fzf >/dev/null 2>&1 && echo installed || echo not installed), expect: $(command -v expect >/dev/null 2>&1 && echo installed || echo not installed))"
 [ "$FAIL" -eq 0 ]

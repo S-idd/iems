@@ -89,14 +89,16 @@ Usage: ./demo.sh <command> [options]
                      \$EDITOR (default code --wait, else nano), and the -Pdcg build (as in story,
                      offline, tests skipped) says BUILD SUCCESS or BUILD FAILURE with DCG's reason.
                      Approved contracts are refused; every edit is undone. Needs ./demo.sh prepare.
+                     At a prompt, q quits (an empty line asks again); Ctrl-D and Ctrl-C quit too.
   cheat              Manual demo step 7: rename StudentDto major -> fieldOfStudy AND its approved schema
                      on a throwaway branch: local -Pdcg build passes, the build against origin/main's
                      approved schemas fails (Field removed: major); PR #24 is the GitHub proof.
   ai [--strict]      Manual demo step 8: a review-mode DCG + the AI model (compose project iems-demo-ai,
                      DCG on 127.0.0.1:${DEMO_AI_PORT:-8091}); a PASS and a FAIL check with the AI's advice in
                      one table. --strict: strict mode refuses a breaking v3 (HTTP 422).
-  tour [--no-pause]  Everything in order with a title card per chapter: status, story, challenge
-                     (s skips it), cheat, ai, run.
+  tour [--no-pause]  The demo in order with a title card per chapter: status, story, challenge
+                     (s skips it), cheat, run (4 acts: health, DCG CLI, service check + AI table,
+                     strict mode). ai is not in the tour: run it on its own.
   status             Containers with their health, plus the last shadow-inference line from DCG.
   logs [service]     Follow logs (all services, or one of: iems dcg dcgaimodel demo-init).
   check [--contract <id>]

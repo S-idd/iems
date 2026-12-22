@@ -33,7 +33,7 @@ IEMS is then on http://127.0.0.1:8080 and DCG on http://127.0.0.1:8090.
 | `./demo.sh challenge` | "Let the panel break it": pick a DTO or a `contracts/*/candidate.json`, edit it, and the `-Pdcg` build says whether DCG lets it through ([Challenge mode](#challenge-mode)) |
 | `./demo.sh cheat` | Manual demo step 7: rename `StudentDto.major` AND its approved schema on a throwaway branch; local build passes, the build against `origin/main` fails ([Cheat, AI, tour](#cheat-ai-and-tour)) |
 | `./demo.sh ai [--strict]` | Manual demo step 8: a PASS and a FAIL check with the AI model's advice in one table; `--strict` shows the 422 |
-| `./demo.sh tour [--no-pause]` | Everything in order, one title card per chapter: status, story, challenge, cheat, ai, run |
+| `./demo.sh tour [--no-pause]` | The demo in order, one title card per chapter: status, story, challenge, cheat, run (4 acts) |
 | `./demo.sh check --contract <id>` | The live DCG check for another contract of `contracts/` (default `iems.enrollment`) |
 | `./demo.sh cli <args...>` | The DCG CLI image with `contracts/` read-only at `/work/contracts`, e.g. `./demo.sh cli lint -p /work/contracts/iems.enrollment` |
 | `./demo.sh versions` | Each image in use, where it came from (env, `demo/.env`, `demo/images.env` or default) and its source commit |
@@ -136,7 +136,11 @@ Not in the Docker demo: the timeout / invalid-output / disagreement test adapter
 `./demo.sh prepare`, offline):
 
 1. **Pick a file**: type part of its name (case-insensitive; with [fzf](https://github.com/junegunn/fzf)
-   installed the list filters live). Editable: `src/main/java/com/iems/model/dto/*.java` and
+   installed the list filters live). Several matches: "N files match, pick a number:" and a
+   numbered list. `q` quits (at the name and at the number prompt); an empty line asks again;
+   Ctrl-D and Ctrl-C quit too. Keys typed during the editor or the build are discarded before
+   each prompt. Editable: `src/main/java/com/iems/model/dto/*.java` (except `ApiResponse`,
+   `PageResponse` and `SchoolRequestDTO`, which DCG does not check) and
    `contracts/*/candidate.json`. Approved versions (`contracts/*/v*.json`, `api-contracts/`,
    `runtime-contracts/`) are refused: they change only through an owner-reviewed PR.
 2. **Edit it** in `$EDITOR` (default `code --wait`, else `nano`); save and close. The `git diff` is shown.
@@ -168,8 +172,9 @@ optionally `DEMO_CHALLENGE_EXPECT=success|dcg|compile|refused` and `DEMO_CHALLEN
   the 3 seeds, AGREES/DISAGREES, and the two `/ui/checks/<id>` links. `--strict` restarts DCG in
   strict mode and shows the breaking v3 refused (HTTP 422, not stored). `down`/`reset` include it.
 - **`./demo.sh tour [--no-pause]`**: status -> story -> challenge (`s` skips; skipped with
-  `--no-pause`) -> cheat -> ai -> run, each after a title card with "What this shows" and three
-  one-line notes ([Spring], [TOC], [8051]).
+  `--no-pause`) -> cheat -> run, each after a title card with "What this shows" and three
+  one-line notes ([Spring], [TOC], [8051]). The tour's run shows 4 acts (health, DCG CLI, service
+  check + AI table, strict mode); `./demo.sh run` on its own keeps all 6. `ai` is not in the tour.
 
 ### Troubleshooting the demo
 

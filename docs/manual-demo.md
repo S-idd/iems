@@ -505,9 +505,11 @@ Each step below spells the sequence out.
 
 #### The whole demo in one command: `./demo.sh tour`
 
-`./demo.sh tour` runs status, story, challenge (`s` skips it), cheat, ai and run in order, with a
+`./demo.sh tour` runs status, story, challenge (`s` skips it), cheat and run in order, with a
 title card per chapter: what it shows plus a [Spring], a [TOC] and an [8051] note. Enter starts each
-chapter; `--no-pause` runs them all and skips the interactive challenge.
+chapter; `--no-pause` runs them all and skips the interactive challenge. The tour's run has 4 acts
+(health, DCG CLI, service check + AI table, strict mode); `./demo.sh run` on its own keeps all 6.
+`./demo.sh ai` (step 8) is not in the tour: run it on its own if you show step 8.
 
 #### Step 6, scripted: `./demo.sh challenge`
 
@@ -517,7 +519,8 @@ The same step with no Java on the laptop (Docker only, after `./demo.sh prepare`
 ./demo.sh challenge
 ```
 
-Type part of a file name (a DTO, or `contracts/*/candidate.json`), edit it in `$EDITOR` (default
+Type part of a file name (a DTO, or `contracts/*/candidate.json`; several matches give a numbered
+list, `q` quits, an empty line asks again), edit it in `$EDITOR` (default
 `code --wait`, else `nano`), save and close. It shows the `git diff`, builds
 `mvn clean package -Pdcg -DskipTests` offline in the story's Maven container (tests skipped only
 here) and prints one verdict: `✓ BUILD SUCCESS` (not a breaking change, N DCG checks passed),

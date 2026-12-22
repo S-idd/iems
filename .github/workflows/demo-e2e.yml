@@ -300,8 +300,10 @@ jobs:
         run: |
           # The picker cases run once without fzf (DEMO_CHALLENGE_FZF=0) and once with it; the
           # build cases (DTO rename / delete / type / @NotNull / new field, candidate.json) once.
-          command -v fzf >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq fzf; }
+          # expect drives the TTY cases (the plain picker on a real pseudo-terminal).
+          { command -v fzf && command -v expect; } >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq fzf expect; }
           fzf --version
+          expect -v
           scripts/dev/test-challenge.sh 2>&1 | tee challenge.txt
           git diff --exit-code
 
@@ -330,7 +332,10 @@ jobs:
         run: |
           before=$(git status --porcelain)
           ./demo.sh tour --no-pause 2>&1 | tee tour.txt
-          grep -cE '^\| Chapter [1-6]/6: ' tour.txt | grep -qx 6
+          grep -cE '^\| Chapter [1-5]/5: ' tour.txt | grep -qx 5
+          # the tour's run: 4 acts (no Newman, no fail-open); ./demo.sh run keeps all 6
+          grep -cE '^=== Act [1-4]/4: ' tour.txt | grep -qx 4
+          if grep -E '^=== Act .*(Newman|Fail-open)' tour.txt; then echo "::error::the tour ran a Newman or Fail-open act"; exit 1; fi
           grep -F 'OK  every chapter ran' tour.txt
           [ "$(git status --porcelain)" = "$before" ] || { git status --short; echo "::error::the tour left changes"; exit 1; }
 
